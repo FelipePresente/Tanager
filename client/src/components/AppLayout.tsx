@@ -10,6 +10,7 @@ import {
   Sparkles,
   UserRound,
 } from 'lucide-react'
+import logo from './logo'
 import { Link, NavLink, Outlet } from 'react-router-dom'
 import { useTanager } from '../hooks/useTanager'
 
@@ -37,7 +38,7 @@ export function AppLayout() {
         <div className="topbar-inner">
           <Link className="brand" to="/" aria-label="Tanager, ir para agenda">
             <span className="brand-mark">
-              <Bird size={20} strokeWidth={2.4} />
+              <img src={logo} alt="" />
             </span>
             <span>
               Tanager<span className="brand-period">.</span>

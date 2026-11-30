@@ -1,64 +1,73 @@
 package tanager.user;
 
-import java.util.List;
+import java.util.UUID;
 
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import tanager.auth.TokenService;
-import tanager.exception.ConflictException;
-import tanager.exception.ResourceNotFoundException;
-import tanager.role.Role;
-import tanager.role.RoleRepository;
-import tanager.user.dto.UserResponseDTO;
-import tanager.user.dto.UserSignUpDTO;
+import lombok.RequiredArgsConstructor;
+import tanager.shared.error.ApiException;
+import tanager.shared.security.Role;
+import tanager.shared.security.UserPrincipal;
+import tanager.shared.web.PageResponse;
 
 @Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class UserService {
-    
+
     private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
-    private final TokenService tokenService;
-    private final RoleRepository roleRepository;
 
-    @Value("${app.roles.default}")
-    private String defaultRoleName;
-
-    public UserService(
-            UserRepository userRepository,
-            PasswordEncoder passwordEncoder,
-            TokenService tokenService,
-            RoleRepository roleRepository) {
-        this.userRepository = userRepository;
-        this.passwordEncoder = passwordEncoder;
-        this.tokenService = tokenService;
-        this.roleRepository = roleRepository;
+    private User require(UUID id) {
+        return userRepository.findById(id)
+                .orElseThrow(() -> ApiException.notFound("Usuário não encontrado."));
     }
 
-    public List<UserResponseDTO> findAll() {
-        List<User> users = this.userRepository.findAll();
-
-        return users.stream()
-                .map(UserResponseDTO::fromEntity)
-                .toList();
+    public UserResponse profile(UserPrincipal principal) {
+        return UserResponse.from(require(principal.id()));
     }
 
-    public String create(UserSignUpDTO data) {
-        if (this.userRepository.existsByUsername(data.username())) {
-            throw new ConflictException("Username already exists");
+    @Transactional
+    public UserResponse updateProfile(UserPrincipal principal, UpdateProfileRequest request) {
+        User user = require(principal.id());
+
+        if (request.name() != null) {
+            user.setName(request.name().trim());
+        }
+        if (request.birthDate() != null) {
+            user.setBirthDate(request.birthDate());
+        }
+        if (request.avatarUrl() != null) {
+            user.setAvatarUrl(request.avatarUrl().isBlank() ? null : request.avatarUrl().trim());
         }
 
-        String encryptedPassword = this.passwordEncoder.encode(data.password());
+        return UserResponse.from(userRepository.save(user));
+    }
 
-        User newUser = new User(data.username(), encryptedPassword);
+    public PageResponse<UserResponse> list(Role role, UserStatus status, Pageable pageable) {
+        Page<User> page;
 
-        Role role = this.roleRepository.findByName(defaultRoleName)
-                .orElseThrow(() -> new ResourceNotFoundException("Role 'user' not found"));
+        if (role != null && status != null) {
+            page = userRepository.findByRoleAndStatus(role, status, pageable);
+        } else if (role != null) {
+            page = userRepository.findByRole(role, pageable);
+        } else if (status != null) {
+            page = userRepository.findByStatus(status, pageable);
+        } else {
+            page = userRepository.findAll(pageable);
+        }
 
-        newUser.setRole(role);
+        return PageResponse.from(page, UserResponse::from);
+    }
 
-        User createdUser = this.userRepository.save(newUser);
-        return this.tokenService.generateToken(createdUser);
+    @Transactional
+    public UserResponse changeStatus(UUID id, UserStatus status) {
+        User user = require(id);
+
+        user.setStatus(status);
+
+        return UserResponse.from(userRepository.save(user));
     }
 }

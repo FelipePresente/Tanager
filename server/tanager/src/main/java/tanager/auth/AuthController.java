@@ -4,53 +4,50 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import tanager.auth.dto.AuthLoginDTO;
-import tanager.user.User;
-import tanager.user.dto.UserResponseDTO;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import tanager.auth.dto.AuthResponse;
+import tanager.auth.dto.LoginRequest;
+import tanager.auth.dto.RegisterRequest;
+import tanager.shared.security.CookieService;
 
 @RestController
-@RequestMapping("auth")
+@RequestMapping("/api/v1/auth")
+@RequiredArgsConstructor
 public class AuthController {
-    private final AuthService AuthService;
+
+    private final AuthService authService;
     private final CookieService cookieService;
 
-    public AuthController(AuthService authService, CookieService cookieService) {
-        this.AuthService = authService;
-        this.cookieService = cookieService;
+    @PostMapping("/register")
+    public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
+        AuthService.AuthenticatedUser result = authService.register(request);
+
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .header(HttpHeaders.SET_COOKIE, cookieService.issue(result.token()).toString())
+                .body(new AuthResponse(result.user()));
     }
 
-    @GetMapping("/me")
-    public ResponseEntity<UserResponseDTO> getMe(@AuthenticationPrincipal User user) {
-        if (user == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-        }
-        return ResponseEntity.ok(UserResponseDTO.fromEntity(user));
-    }
-
-    @PostMapping
-    public ResponseEntity<Void> login(@Valid @RequestBody AuthLoginDTO data) {
-        String token = this.AuthService.login(data);
-        ResponseCookie jwtCookie = this.cookieService.generateCookie(token);
+    @PostMapping("/login")
+    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
+        AuthService.AuthenticatedUser result = authService.login(request);
 
         return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, jwtCookie.toString())
-                .build();
+                .header(HttpHeaders.SET_COOKIE, cookieService.issue(result.token()).toString())
+                .body(new AuthResponse(result.user()));
     }
 
     @PostMapping("/logout")
     public ResponseEntity<Void> logout() {
-        ResponseCookie jwtCookie = this.cookieService.deleteCookie();
+        ResponseCookie cleared = cookieService.clear();
 
-        return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, jwtCookie.toString())
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, cleared.toString())
                 .build();
     }
 }

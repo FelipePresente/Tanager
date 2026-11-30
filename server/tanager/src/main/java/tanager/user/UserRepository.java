@@ -1,19 +1,25 @@
 package tanager.user;
 
-import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
-import org.springframework.stereotype.Repository;
 
-@Repository
+import tanager.shared.security.Role;
+
 public interface UserRepository extends JpaRepository<User, UUID> {
-    boolean existsByUsername(String username);
 
-    User findByUsername(String username);
+    Optional<User> findByEmail(String email);
 
-    @Query("SELECT u FROM User u WHERE u.role.name = :name")
-    List<User> findByRoleName(@Param("name") String name);
+    boolean existsByEmail(String email);
+
+    Optional<User> findFirstByRole(Role role);
+
+    Page<User> findByRole(Role role, Pageable pageable);
+
+    Page<User> findByStatus(UserStatus status, Pageable pageable);
+
+    Page<User> findByRoleAndStatus(Role role, UserStatus status, Pageable pageable);
 }

@@ -1,102 +1,58 @@
 package tanager.user;
 
-import java.time.Instant;
-import java.util.UUID;
+import java.time.LocalDate;
 
-import org.hibernate.annotations.CreationTimestamp;
-import org.hibernate.annotations.UpdateTimestamp;
-
-import tanager.role.Role;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import tanager.shared.domain.BaseEntity;
+import tanager.shared.security.Role;
 
 @Entity
-@Table(name = "user")
-public class User {
+@Table(name = "users")
+@Getter
+@Setter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class User extends BaseEntity {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    @Column(columnDefinition = "VARCHAR(36)")
-    private UUID id;
+    @Column(nullable = false, unique = true, length = 180)
+    private String email;
 
-    @Column(nullable = false, unique = true, length = 16)
-    private String username;
+    @Column(nullable = false, length = 80)
+    private String name;
 
-    @Column(nullable = false, length = 64)
-    private String password;
+    @Column(name = "password_hash", nullable = false, length = 100)
+    private String passwordHash;
 
-    @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name = "role_id", nullable = false)
-    private Role role;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private Role role = Role.CONSUMER;
 
-    @CreationTimestamp
-    @Column(name = "created_at" , nullable = false, updatable = false)
-    private Instant createdAt;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private UserStatus status = UserStatus.ACTIVE;
 
-    @UpdateTimestamp
-    @Column(name = "updated_at", nullable = false)
-    private Instant updatedAt;
+    @Column(name = "birth_date")
+    private LocalDate birthDate;
 
-    public User() {
-    }
+    @Column(name = "avatar_url", length = 500)
+    private String avatarUrl;
 
-    public User(String username, String password) {
-        this.username = username;
-        this.password = password;
-    }
-    
-    public void setId(UUID id) {
-        this.id = id;
-    }
-
-    public UUID getId() {
-        return this.id;
-    }
-
-    public void setUsername(String username) {
-        this.username = username;
-    }
-
-    public String getUsername() {
-        return this.username;
-    }
-
-    public void setPassword(String password) {
-        this.password = password;
-    }
-
-    public String getPassword() {
-        return this.password;
-    }
-
-    public void setRole(Role role) {
+    public User(String email, String name, String passwordHash, Role role) {
+        this.email = email;
+        this.name = name;
+        this.passwordHash = passwordHash;
         this.role = role;
+        this.status = UserStatus.ACTIVE;
     }
 
-    public Role getRole() {
-        return this.role;
-    }
-
-    public void setCreatedAt(Instant createdAt) {
-        this.createdAt = createdAt;
-    }
-
-    public Instant getCreatedAt() {
-        return this.createdAt;
-    }
-
-    public void setUpdatedAt(Instant updatedAt) {
-        this.updatedAt = updatedAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return this.updatedAt;
+    public boolean isActive() {
+        return status == UserStatus.ACTIVE;
     }
 }

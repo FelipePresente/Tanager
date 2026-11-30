@@ -1,49 +1,64 @@
 package tanager.user;
 
-import java.util.List;
+import java.util.UUID;
 
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseCookie;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import tanager.auth.CookieService;
-import tanager.user.dto.UserResponseDTO;
-import tanager.user.dto.UserSignUpDTO;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import tanager.shared.security.Role;
+import tanager.shared.security.UserPrincipal;
+import tanager.shared.web.PageResponse;
 
 @RestController
-@RequestMapping("users")
+@RequestMapping("/api/v1")
+@RequiredArgsConstructor
 public class UserController {
+
     private final UserService userService;
-    private final CookieService cookieService;
 
-    public UserController(UserService userService, CookieService cookieService) {
-        this.userService = userService;
-        this.cookieService = cookieService;
+    @GetMapping("/me")
+    public UserResponse me(@AuthenticationPrincipal UserPrincipal principal) {
+        return userService.profile(principal);
     }
 
-    @GetMapping
+    @PutMapping("/me")
+    public UserResponse updateProfile(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody UpdateProfileRequest request) {
+
+        return userService.updateProfile(principal, request);
+    }
+
+    @GetMapping("/admin/users")
     @PreAuthorize("hasRole('ADMIN')")
-    @ResponseStatus(HttpStatus.OK)
-    public List<UserResponseDTO> findAll() {
-        return this.userService.findAll();
+    public PageResponse<UserResponse> list(
+            @RequestParam(required = false) Role role,
+            @RequestParam(required = false) UserStatus status,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
+
+        return userService.list(role, status, pageable);
     }
 
-    @PostMapping
-    public ResponseEntity<Void> create(@Valid @RequestBody UserSignUpDTO data) {
-        String token = this.userService.create(data);
-        ResponseCookie jwtCookie = this.cookieService.generateCookie(token);
+    @PatchMapping("/admin/users/{id}/status")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<UserResponse> changeStatus(
+            @PathVariable UUID id,
+            @Valid @RequestBody ChangeUserStatusRequest request) {
 
-        return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, jwtCookie.toString())
-                .build();
+        return ResponseEntity.ok(userService.changeStatus(id, request.status()));
     }
 }

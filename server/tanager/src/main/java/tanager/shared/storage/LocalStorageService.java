@@ -94,6 +94,10 @@ public class LocalStorageService implements StorageService {
     private String publicUrl(String key) {
         String base = properties.getPublicUrl();
 
+        if (!StringUtils.hasText(base)) {
+            return "/media/files/" + key;
+        }
+
         return base.endsWith("/") ? base + key : base + "/" + key;
     }
 

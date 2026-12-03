@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react'
 import { CalendarDays, Heart, History, Sparkles } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { todayInZone } from '../api/client'
 import { useTanager } from '../hooks/useTanager'
 import { EmptyState, EventCard, PageTitle, RatingStars } from '../components/UI'
 
 export default function MyEvents() {
   const { events, attendanceIds, toggleAttendance, ratings, rateEvent } = useTanager()
   const [tab, setTab] = useState<'upcoming' | 'past'>('upcoming')
-  const today = new Date().toLocaleDateString('sv-SE')
+  const today = todayInZone()
 
   const savedEvents = useMemo(() => {
     return events

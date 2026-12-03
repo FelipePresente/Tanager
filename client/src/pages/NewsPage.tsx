@@ -1,21 +1,114 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ArrowRight, BookOpen, Clock3, Mail } from 'lucide-react'
-import { mockNews } from '../data/mockData'
+import { api, ApiError, toNewsItem, type Article } from '../api/client'
 import { PageTitle } from '../components/UI'
+import type { NewsItem } from '../types'
 
 export default function NewsPage() {
   const [email, setEmail] = useState('')
   const [subscribed, setSubscribed] = useState(false)
-  const featured = mockNews[0]
+  const [articles, setArticles] = useState<NewsItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [category, setCategory] = useState('Todas')
+  const [expandedId, setExpandedId] = useState('')
+  const [bodies, setBodies] = useState<Record<string, string>>({})
+  const [readingId, setReadingId] = useState('')
 
-  const handleScrollToNews = () => {
-    document.getElementById('latest-news')?.scrollIntoView({ behavior: 'smooth' })
-  }
+  useEffect(() => {
+    let active = true
 
-  const handleSubscribe = (event: FormEvent) => {
+    api
+      .articles({ size: 30 })
+      .then((response) => {
+        if (active) {
+          setArticles(response.content.map((article: Article) => toNewsItem(article)))
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setError(
+            cause instanceof ApiError ? cause.message : 'Não foi possível carregar as notícias.',
+          )
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false)
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const categories = useMemo(
+    () => ['Todas', ...Array.from(new Set(articles.map((item) => item.category)))],
+    [articles],
+  )
+
+  const filtered = useMemo(
+    () =>
+      category === 'Todas'
+        ? articles
+        : articles.filter((article) => article.category === category),
+    [articles, category],
+  )
+
+  const featured = filtered[0]
+
+ const loadBody = async (id: string) => {
+ if (bodies[id]) {
+ return
+ }
+
+ setReadingId(id)
+
+ try {
+ const article = await api.article(id)
+ setBodies((current) => ({ ...current, [id]: article.body ?? article.excerpt }))
+ } catch (cause) {
+ setError(cause instanceof ApiError ? cause.message : 'Não foi possível abrir a notícia.')
+ } finally {
+ setReadingId('')
+ }
+ }
+
+ const openArticle = async (item: NewsItem) => {
+ if (expandedId === item.id) {
+ setExpandedId('')
+ return
+ }
+
+ setExpandedId(item.id)
+ await loadBody(item.id)
+ }
+
+ const openFeatured = async () => {
+ if (!featured) {
+ return
+ }
+
+ if (expandedId === featured.id) {
+ setExpandedId('')
+ return
+ }
+
+ setExpandedId(featured.id)
+ await loadBody(featured.id)
+ }
+
+
+  const handleSubscribe = async (event: FormEvent) => {
     event.preventDefault()
-    if (email.includes('@')) {
+    setError('')
+
+    try {
+      await api.subscribe(email.trim())
       setSubscribed(true)
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Não foi possível inscrever seu e-mail.')
     }
   }
 
@@ -27,72 +120,113 @@ export default function NewsPage() {
         description="O que acontece em Caraguá, contado por quem vive aqui."
       />
 
-      <section className="news-featured">
-        <img src={featured.image} alt="Público em um evento musical ao ar livre" />
-
-        <div className="news-featured-copy">
-          <span className="news-category-tag">{featured.category}</span>
-          <span className="news-meta">
-            <Clock3 size={14} />
-            {featured.minutes} min de leitura · {featured.date}
-          </span>
-          <h2>{featured.title}</h2>
-          <p>{featured.excerpt}</p>
-          <button className="text-link" onClick={handleScrollToNews}>
-            Ler história <ArrowRight size={16} />
+      <div className="filter-chips news-filter-chips">
+        {categories.map((item) => (
+          <button
+            key={item}
+            className={'filter-chip' + (category === item ? ' active' : '')}
+            onClick={() => setCategory(item)}
+          >
+            {item}
           </button>
-        </div>
-      </section>
+        ))}
+      </div>
 
-      <section className="content-section news-section" id="latest-news">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">Daqui para você</p>
-            <h2>Últimas da cidade</h2>
-          </div>
-          <span className="news-section-label">
-            <BookOpen size={15} /> Boas histórias locais
-          </span>
-        </div>
+      {error && <p className="form-error">{error}</p>}
 
-        <div className="news-grid">
-          {mockNews.slice(1).map((item) => (
-            <article key={item.id} className="news-card">
-              <img src={item.image} alt="" />
+      {loading ? (
+        <p className="page-description">Carregando histórias…</p>
+      ) : featured ? (
+        <>
+          <section className={'news-featured' + (expandedId === featured.id ? ' expanded' : '')}>
+            <img src={featured.image} alt="" />
 
-              <div className="news-card-copy">
-                <div className="news-card-top">
-                  <span className="news-category-tag">{item.category}</span>
-                  <span>{item.minutes} min</span>
-                </div>
+            <div className="news-featured-copy">
+              <span className="news-category-tag">{featured.category}</span>
+              <span className="news-meta">
+                <Clock3 size={14} />
+                {featured.minutes} min de leitura · {featured.date}
+              </span>
+              <h2>{featured.title}</h2>
+              <p>{featured.excerpt}</p>
+ <button className="text-link" onClick={() => void openFeatured()}>
+ {readingId === featured.id
+ ? 'Carregando…'
+ : expandedId === featured.id
+ ? 'Fechar história'
+ : 'Ler história'}{' '}
+ <ArrowRight size={16} />
+ </button>
 
-                <h3>{item.title}</h3>
-                <p>{item.excerpt}</p>
+ <div className="news-extra">
+ {readingId === featured.id ? (
+ <p>Carregando a história completa…</p>
+ ) : (
+ <p>{bodies[featured.id] || featured.excerpt}</p>
+ )}
+ </div>
+ </div>
+          </section>
 
-                <div className="news-card-bottom">
-                  <time>{item.date}</time>
-                  <button
-                    className="news-read-button"
-                    onClick={(event) => {
-                      const article = event.currentTarget.closest('article')
-                      article?.classList.toggle('expanded')
-                    }}
-                  >
-                    Continuar lendo <ArrowRight size={14} />
-                  </button>
-                </div>
-
-                <div className="news-extra">
-                  <p>
-                    Caraguá se transforma quando a gente ocupa a cidade. Acompanhe a programação
-                    completa no Tanager e encontre novas formas de fazer parte dessa história.
-                  </p>
-                </div>
+          <section className="content-section news-section" id="latest-news">
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">Daqui para você</p>
+                <h2>Últimas da cidade</h2>
               </div>
-            </article>
-          ))}
-        </div>
-      </section>
+              <span className="news-section-label">
+                <BookOpen size={15} /> Boas histórias locais
+              </span>
+            </div>
+
+            <div className="news-grid">
+              {filtered.slice(1).map((item) => (
+                <article
+                  key={item.id}
+                  className={'news-card' + (expandedId === item.id ? ' expanded' : '')}
+                >
+                  <img src={item.image} alt="" />
+
+                  <div className="news-card-copy">
+                    <div className="news-card-top">
+                      <span className="news-category-tag">{item.category}</span>
+                      <span>{item.minutes} min</span>
+                    </div>
+
+                    <h3>{item.title}</h3>
+                    <p>{item.excerpt}</p>
+
+                    <div className="news-card-bottom">
+                      <time>{item.date}</time>
+                      <button className="news-read-button" onClick={() => void openArticle(item)}>
+                        {readingId === item.id
+                          ? 'Carregando…'
+                          : expandedId === item.id
+                            ? 'Fechar história'
+                            : 'Continuar lendo'}{' '}
+                        <ArrowRight size={14} />
+                      </button>
+                    </div>
+
+                    <div className="news-extra">
+                      {readingId === item.id ? (
+                        <p>Carregando a história completa…</p>
+                      ) : (
+                        <p>
+                          {bodies[item.id] ||
+                            item.excerpt}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        </>
+      ) : (
+        <p className="page-description">Ainda não há notícias publicadas nesta categoria.</p>
+      )}
 
       <section className="newsletter-panel">
         <div className="newsletter-icon">

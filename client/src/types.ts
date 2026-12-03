@@ -16,7 +16,7 @@ export type AccessTag =
   | 'Pet friendly'
   | 'Espaço família'
 
-export type EventStatus = 'approved' | 'pending' | 'rejected'
+export type EventStatus = 'draft' | 'pending' | 'approved' | 'rejected' | 'archived'
 
 export interface EventAgeRange {
   label: string
@@ -53,9 +53,12 @@ export interface EventItem {
   ageRanges: EventAgeRange[]
   partners: EventPartner[]
   createdBy?: string
+  createdById?: string
+  rejectionReason?: string
 }
 
 export interface TanagerUser {
+  id: string
   name: string
   email: string
   role: Exclude<UserRole, 'visitor'>
@@ -69,4 +72,5 @@ export interface NewsItem {
   excerpt: string
   date: string
   image: string
+  body?: string
 }

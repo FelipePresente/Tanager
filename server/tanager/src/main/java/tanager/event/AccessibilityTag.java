@@ -27,4 +27,11 @@ public class AccessibilityTag extends BaseEntity {
 
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
+
+    public AccessibilityTag(String slug, String label, String icon, int sortOrder) {
+        this.slug = slug;
+        this.label = label;
+        this.icon = icon;
+        this.sortOrder = sortOrder;
+    }
 }

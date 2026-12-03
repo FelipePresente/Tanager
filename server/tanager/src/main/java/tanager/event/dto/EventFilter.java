@@ -7,7 +7,7 @@ import tanager.event.PriceType;
 
 public record EventFilter(
         String query,
-        String categorySlug,
+        List<String> categorySlugs,
         List<String> tagSlugs,
         Instant from,
         Instant to,

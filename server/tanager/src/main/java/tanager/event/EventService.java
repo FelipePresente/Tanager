@@ -3,6 +3,7 @@ package tanager.event;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -59,6 +60,17 @@ public class EventService {
         return PageResponse.from(page, EventMapper::toSummary);
     }
 
+    public List<EventSummaryResponse> summariesByIds(Collection<UUID> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+
+        return eventRepository.findByIdInAndStatusOrderByStartsAtAsc(ids, EventStatus.APPROVED)
+                .stream()
+                .map(EventMapper::toSummary)
+                .toList();
+    }
+
     public List<MapMarkerResponse> markers(EventFilter filter) {
         Instant from = filter != null && filter.from() != null
                 ? filter.from()
@@ -107,6 +119,7 @@ public class EventService {
     @Transactional
     public EventDetailResponse create(UserPrincipal author, SaveEventRequest request) {
         validatePeriod(request);
+        validateVenue(request.venue());
 
         Category category = requireCategory(request.categorySlug());
         Venue venue = resolveVenue(request.venue());
@@ -124,15 +137,17 @@ public class EventService {
         Event event = requireManageable(id, actor);
 
         validatePeriod(request);
+        validateVenue(request.venue());
 
         Category category = requireCategory(request.categorySlug());
         Venue venue = resolveVenue(request.venue());
 
         apply(event, request, category, venue);
 
-        if (event.getStatus() == EventStatus.APPROVED) {
+        if (event.getStatus() == EventStatus.APPROVED || event.getStatus() == EventStatus.REJECTED) {
             event.setStatus(EventStatus.PENDING);
             event.setPublishedAt(null);
+            event.setRejectionReason(null);
         }
 
         return EventMapper.toDetail(eventRepository.save(event));
@@ -156,10 +171,10 @@ public class EventService {
         return PageResponse.from(page, EventMapper::toSummary);
     }
 
-    public PageResponse<EventSummaryResponse> byStatus(EventStatus status, Pageable pageable) {
+    public PageResponse<EventDetailResponse> byStatus(EventStatus status, Pageable pageable) {
         Page<Event> page = eventRepository.findAll(EventSpecifications.hasStatus(status), pageable);
 
-        return PageResponse.from(page, EventMapper::toSummary);
+        return PageResponse.from(page, EventMapper::toDetail);
     }
 
     @Transactional
@@ -266,7 +281,8 @@ public class EventService {
     }
 
     private boolean canManage(Event event, UserPrincipal actor) {
-        return actor != null && (actor.isAdmin() || event.isOwnedBy(actor.id()));
+        return actor != null
+                && (actor.isAdmin() || actor.id().equals(event.getCreatedById()));
     }
 
     private Event resolve(String key) {
@@ -312,7 +328,10 @@ public class EventService {
 
     private void validatePeriod(SaveEventRequest request) {
         if (request.startsAt() == null || request.endsAt() == null) {
-            return;
+            throw ApiException.badRequest("Informe o início e o término do evento.");
+        }
+        if (!request.startsAt().isAfter(Instant.now())) {
+            throw ApiException.badRequest("O início do evento deve ser no futuro.");
         }
         if (!request.endsAt().isAfter(request.startsAt())) {
             throw ApiException.badRequest("O término deve ser posterior ao início.");
@@ -320,6 +339,22 @@ public class EventService {
         if (request.priceType() == PriceType.PAID
                 && (request.priceCents() == null || request.priceCents() <= 0)) {
             throw ApiException.badRequest("Informe o valor do ingresso para eventos pagos.");
+        }
+    }
+
+    private void validateVenue(VenueRequest venue) {
+        if (venue == null
+                || venue.latitude() == null
+                || !Double.isFinite(venue.latitude())
+                || venue.latitude() < -90
+                || venue.latitude() > 90) {
+            throw ApiException.badRequest("Informe uma latitude válida.");
+        }
+        if (venue.longitude() == null
+                || !Double.isFinite(venue.longitude())
+                || venue.longitude() < -180
+                || venue.longitude() > 180) {
+            throw ApiException.badRequest("Informe uma longitude válida.");
         }
     }
 
@@ -381,7 +416,7 @@ public class EventService {
             resolved.add(new EventPartner(
                     null,
                     partner.name().trim(),
-                    StringUtils.hasText(partner.category()) ? partner.category().trim() : "Parceiro",
+                    StringUtils.hasText(partner.category()) ? partner.category().trim() : "",
                     StringUtils.hasText(partner.detail()) ? partner.detail().trim() : "",
                     StringUtils.hasText(partner.distance()) ? partner.distance().trim() : "",
                     index));
@@ -394,7 +429,7 @@ public class EventService {
         String base = Slugs.uniqueOf(title, null);
         String candidate = base;
 
-        while (eventRepository.existsBySlug(candidate)) {
+        while (eventRepository.countAnyBySlug(candidate) > 0) {
             candidate = Slugs.uniqueOf(title, UUID.randomUUID().toString().substring(0, 8));
         }
 

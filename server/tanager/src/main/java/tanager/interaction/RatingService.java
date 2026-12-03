@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import tanager.attendance.AttendanceService;
 import tanager.event.EventService;
+import tanager.interaction.dto.MyRatingResponse;
 import tanager.interaction.dto.RatingResponse;
 import tanager.interaction.dto.RatingSummaryResponse;
 import tanager.shared.error.ApiException;
@@ -50,6 +51,16 @@ public class RatingService {
                 .orElseThrow(() -> ApiException.notFound("Você não avaliou este evento."));
 
         ratingRepository.delete(entity);
+    }
+
+    public List<MyRatingResponse> mine(UserPrincipal principal) {
+        return ratingRepository.findByUserIdOrderByCreatedAtDesc(principal.id()).stream()
+                .map(rating -> new MyRatingResponse(
+                        rating.getEventId().toString(),
+                        rating.getRating(),
+                        rating.getComment(),
+                        rating.getCreatedAt()))
+                .toList();
     }
 
     public double averageRating(UUID eventId) {

@@ -58,7 +58,7 @@ public class CategoryService {
     public void delete(UUID id) {
         Category category = require(id);
 
-        if (eventRepository.countByCategoryId(id) > 0) {
+        if (eventRepository.countAnyByCategoryId(id) > 0) {
             throw ApiException.conflict("Existem eventos usando esta categoria.");
         }
 

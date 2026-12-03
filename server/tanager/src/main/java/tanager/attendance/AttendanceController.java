@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import lombok.RequiredArgsConstructor;
+import tanager.event.dto.EventSummaryResponse;
 import tanager.shared.security.UserPrincipal;
 
 @RestController
@@ -39,5 +40,10 @@ public class AttendanceController {
     @GetMapping("/me/attendance")
     public List<String> mine(@AuthenticationPrincipal UserPrincipal principal) {
         return attendanceService.confirmedEventIds(principal);
+    }
+
+    @GetMapping("/me/events")
+    public List<EventSummaryResponse> confirmedEvents(@AuthenticationPrincipal UserPrincipal principal) {
+        return attendanceService.confirmedEvents(principal);
     }
 }

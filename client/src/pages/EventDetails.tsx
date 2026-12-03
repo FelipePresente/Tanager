@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useParams, Link, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowRight,
@@ -15,17 +15,84 @@ import {
 } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
+import { api, ApiError, toEventItem, todayInZone, type ViewSource } from '../api/client'
 import { useTanager } from '../hooks/useTanager'
+import type { EventItem } from '../types'
 import { AccessPills, AttendeeCount, EventCard } from '../components/UI'
 import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import { eventMarkerIcon, safeLatLng } from '../constants/map'
 
+function sourceFrom(params: URLSearchParams): ViewSource {
+  const origin = params.get('origem')
+  const utm = params.get('utm_source')?.toLowerCase()
+
+  if (origin === 'mapa' || utm === 'mapa') {
+    return 'MAP'
+  }
+
+  if (origin === 'busca' || utm === 'busca' || utm === 'google') {
+    return 'SEARCH'
+  }
+
+  if (
+    origin === 'redes' ||
+    ['instagram', 'facebook', 'whatsapp', 'tiktok', 'x', 'twitter'].includes(utm ?? '')
+  ) {
+    return 'SOCIAL'
+  }
+
+  if (origin === 'compartilhado' || utm === 'compartilhado') {
+    return 'SHARED_LINK'
+  }
+
+  return 'DIRECT'
+}
+
 export default function EventDetails() {
   const { id = '' } = useParams()
+  const [searchParams] = useSearchParams()
+  const source = sourceFrom(searchParams)
   const { events, attendanceIds, toggleAttendance } = useTanager()
   const [copied, setCopied] = useState(false)
-  const event = events.find((item) => item.id === id)
+  const [detail, setDetail] = useState<EventItem | null>(null)
+  const [loadError, setLoadError] = useState('')
+  const summary = events.find((item) => item.id === id)
+
+  useEffect(() => {
+    let active = true
+
+    setDetail(null)
+    setLoadError('')
+
+    if (!id) {
+      setLoadError('Evento não informado.')
+      return
+    }
+
+    api
+      .event(id)
+      .then((response) => {
+        if (active) {
+          setDetail(toEventItem(response))
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setLoadError(
+            cause instanceof ApiError ? cause.message : 'Não foi possível carregar o evento.',
+          )
+        }
+      })
+
+    api.trackView(id, source).catch(() => undefined)
+
+    return () => {
+      active = false
+    }
+  }, [id, source])
+
+  const event = detail ?? summary
 
   if (!event) {
     return (
@@ -33,8 +100,8 @@ export default function EventDetails() {
         <span className="empty-icon">
           <Sparkles size={23} />
         </span>
-        <h1>Não encontramos esse evento.</h1>
-        <p>Talvez ele tenha mudado de endereço. Explore a agenda para descobrir outro programa.</p>
+        <h1>{loadError ? 'Não foi possível abrir o evento.' : 'Carregando evento…'}</h1>
+        <p>{loadError || 'Buscando os detalhes mais recentes na agenda.'}</p>
         <Link className="button button-primary" to="/explorar">
           Voltar para explorar
         </Link>
@@ -50,16 +117,17 @@ export default function EventDetails() {
         item.id !== event.id &&
         item.status === 'approved' &&
         item.category === event.category &&
-        item.date >= new Date().toLocaleDateString('sv-SE')
+        item.date >= todayInZone()
     )
     .slice(0, 3)
 
   const handleShare = async () => {
     try {
-      await navigator.clipboard.writeText(window.location.href)
+      const shareUrl = new URL(window.location.href)
+    shareUrl.searchParams.set('origem', 'compartilhado')
+    await navigator.clipboard.writeText(shareUrl.toString())
     } catch {
-      // Fallback
-    } finally {
+         } finally {
       setCopied(true)
       setTimeout(() => setCopied(false), 1800)
     }
@@ -132,13 +200,13 @@ export default function EventDetails() {
               <div>
                 <span>Quanto</span>
                 <strong>{event.price}</strong>
-                <small>Consulte a organização</small>
+                <small>Valor informado pela organização</small>
               </div>
 
               <div>
                 <span>Quem organiza</span>
                 <strong>{event.organizer}</strong>
-                <small>Promotor local</small>
+                <small>Organização responsável</small>
               </div>
             </div>
 
@@ -223,9 +291,10 @@ export default function EventDetails() {
                     <span className="partner-copy">
                       <strong>{partner.name}</strong>
                       <small>
-                        {partner.category} · {partner.distance}
+                        {[partner.category, partner.distance].filter(Boolean).join(' · ') ||
+                    'Parceiro do evento'}
                       </small>
-                      <span>{partner.detail}</span>
+                      {partner.detail && <span>{partner.detail}</span>}
                     </span>
                     <ArrowRight size={16} />
                   </article>
@@ -241,7 +310,7 @@ export default function EventDetails() {
           <div className="detail-ticket panel">
             <span className="eyebrow">Garanta seu lugar</span>
             <h2>{event.price}</h2>
-            <AttendeeCount count={event.confirmations + (attending ? 1 : 0)} />
+            <AttendeeCount count={event.confirmations} />
 
             <button
               className={`button ${attending ? 'button-confirmed' : 'button-primary'} attend-large`}

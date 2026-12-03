@@ -28,8 +28,8 @@ public final class EventSpecifications {
         if (StringUtils.hasText(filter.query())) {
             parts.add(matchesText(filter.query()));
         }
-        if (StringUtils.hasText(filter.categorySlug())) {
-            parts.add(hasCategory(filter.categorySlug()));
+        if (filter.categorySlugs() != null && !filter.categorySlugs().isEmpty()) {
+            parts.add(hasCategories(filter.categorySlugs()));
         }
         if (StringUtils.hasText(filter.neighborhood())) {
             parts.add(inNeighborhood(filter.neighborhood()));
@@ -64,11 +64,17 @@ public final class EventSpecifications {
     }
 
     public static Specification<Event> startsBefore(Instant moment) {
-        return (root, query, builder) -> builder.lessThanOrEqualTo(root.get("startsAt"), moment);
+        return (root, query, builder) -> builder.lessThan(root.get("startsAt"), moment);
     }
 
-    private static Specification<Event> hasCategory(String slug) {
-        return (root, query, builder) -> builder.equal(root.get("category").get("slug"), slug);
+    private static Specification<Event> hasCategories(List<String> slugs) {
+        List<String> normalized = slugs.stream()
+                .filter(StringUtils::hasText)
+                .map(slug -> slug.trim().toLowerCase(Locale.ROOT))
+                .distinct()
+                .toList();
+
+        return (root, query, builder) -> root.get("category").get("slug").in(normalized);
     }
 
     private static Specification<Event> hasPriceType(PriceType priceType) {

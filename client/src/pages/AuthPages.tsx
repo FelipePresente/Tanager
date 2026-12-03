@@ -2,8 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
-  Bird,
-  Check,
+   Check,
   Eye,
   EyeOff,
   LockKeyhole,
@@ -11,8 +10,9 @@ import {
   UserRound,
 } from 'lucide-react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Brand } from '../components/Brand'
 import { useTanager } from '../hooks/useTanager'
-import type { TanagerUser, UserRole } from '../types'
+import type { UserRole } from '../types'
 
 function AuthFrame({ children }: { children: ReactNode }) {
   return (
@@ -23,14 +23,7 @@ function AuthFrame({ children }: { children: ReactNode }) {
 
       <div className="auth-card">
         <aside className="auth-intro">
-          <Link className="brand auth-brand" to="/">
-            <span className="brand-mark">
-              <Bird size={20} />
-            </span>
-            <span>
-              Tanager<span className="brand-period">.</span>
-            </span>
-          </Link>
+          <Brand className="auth-brand" />
 
           <div>
             <span className="eyebrow eyebrow-light">Sua cidade, mais perto</span>
@@ -65,68 +58,50 @@ function routeFor(role: UserRole) {
   return '/'
 }
 
+function roleLabel(role: UserRole) {
+  if (role === 'promoter') {
+    return 'Promotor de eventos'
+  }
+
+  if (role === 'admin') {
+    return 'Administrador'
+  }
+
+  return 'Público'
+}
+
 export function LoginPage() {
   const { user, signIn } = useTanager()
   const navigate = useNavigate()
-  const [role, setRole] = useState<Exclude<UserRole, 'visitor'>>('consumer')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
 
   if (user) {
     return <Navigate to={routeFor(user.role)} replace />
   }
 
-  const enter = (selectedRole = role, enteredEmail = email) => {
-    const names = {
-      consumer: 'Ana Costa',
-      promoter: 'Maré Produções',
-      admin: 'Equipe Tanager',
-    }
-
-    const accounts = {
-      consumer: 'ana@exemplo.com',
-      promoter: 'promotor@exemplo.com',
-      admin: 'admin@tanager.com',
-    }
-
-    const accountEmail = enteredEmail || accounts[selectedRole]
-    let suspended: string[] = []
-
-    try {
-      suspended = JSON.parse(
-        localStorage.getItem('tanager.admin.suspended.v1') ?? '[]'
-      ) as string[]
-    } catch {
-      suspended = []
-    }
-
-    if (suspended.includes(accountEmail)) {
-      setError('Esta conta está suspensa temporariamente. Entre em contato com a equipe Tanager.')
-      return
-    }
-
-    const next: TanagerUser = {
-      name: names[selectedRole],
-      email: accountEmail,
-      role: selectedRole,
-    }
-
-    signIn(next)
-    navigate(routeFor(selectedRole))
-  }
-
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault()
 
-    if (password.length < 4) {
-      setError('Use uma senha com pelo menos 4 caracteres para continuar.')
+    if (password.length < 8) {
+      setError('Use uma senha com pelo menos 8 caracteres.')
       return
     }
 
     setError('')
-    enter(role, email)
+    setSubmitting(true)
+
+    try {
+      const next = await signIn(email.trim(), password)
+      navigate(routeFor(next.role))
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Não foi possível entrar.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -137,26 +112,13 @@ export function LoginPage() {
 
       <form className="auth-form" onSubmit={submit}>
         <label>
-          Meu perfil
-          <select
-            value={role}
-            onChange={(event) =>
-              setRole(event.target.value as Exclude<UserRole, 'visitor'>)
-            }
-          >
-            <option value="consumer">Público</option>
-            <option value="promoter">Promotor de eventos</option>
-            <option value="admin">Administrador</option>
-          </select>
-        </label>
-
-        <label>
           E-mail
           <span className="input-icon">
             <Mail size={16} />
             <input
               required
               type="email"
+              autoComplete="email"
               placeholder="voce@email.com"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
@@ -171,6 +133,7 @@ export function LoginPage() {
             <input
               required
               type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
               placeholder="Sua senha"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
@@ -187,57 +150,38 @@ export function LoginPage() {
 
         {error && <p className="form-error">{error}</p>}
 
-        <button className="button button-primary auth-submit">
-          Entrar <ArrowRight size={16} />
+        <button className="button button-primary auth-submit" disabled={submitting}>
+          {submitting ? 'Entrando…' : 'Entrar'} <ArrowRight size={16} />
         </button>
       </form>
 
-      <div className="auth-divider">
-        <span>ou experimente uma conta</span>
-      </div>
-
-      <div className="demo-buttons">
-        <button onClick={() => enter('consumer')}>
-          <UserRound size={15} /> Público
-        </button>
-        <button onClick={() => enter('promoter')}>
-          <Bird size={15} /> Promotor
-        </button>
-        <button onClick={() => enter('admin')}>
-          <Check size={15} /> Admin
-        </button>
-      </div>
-
       <p className="auth-switch">
         Ainda não tem conta? <Link to="/cadastro">Criar conta</Link>
-      </p>
-
-      <p className="demo-disclaimer">
-        Protótipo: as contas de demonstração não precisam de senha.
       </p>
     </AuthFrame>
   )
 }
 
 export function SignupPage() {
-  const { user, signIn } = useTanager()
+  const { user, signUp } = useTanager()
   const navigate = useNavigate()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [role, setRole] = useState<'consumer' | 'promoter'>('consumer')
+  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
 
   if (user) {
     return <Navigate to={routeFor(user.role)} replace />
   }
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault()
 
-    if (password.length < 6) {
-      setError('A senha precisa ter pelo menos 6 caracteres.')
+    if (password.length < 8) {
+      setError('A senha precisa ter pelo menos 8 caracteres.')
       return
     }
 
@@ -246,8 +190,17 @@ export function SignupPage() {
       return
     }
 
-    signIn({ name, email, role })
-    navigate(routeFor(role))
+    setError('')
+    setSubmitting(true)
+
+    try {
+      const next = await signUp({ name: name.trim(), email: email.trim(), password, role })
+      navigate(routeFor(next.role))
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Não foi possível criar a conta.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -261,9 +214,7 @@ export function SignupPage() {
           Quero participar como
           <select
             value={role}
-            onChange={(event) =>
-              setRole(event.target.value as 'consumer' | 'promoter')
-            }
+            onChange={(event) => setRole(event.target.value as 'consumer' | 'promoter')}
           >
             <option value="consumer">Pessoa visitante</option>
             <option value="promoter">Promotor de eventos</option>
@@ -307,7 +258,7 @@ export function SignupPage() {
               required
               type="password"
               autoComplete="new-password"
-              placeholder="Pelo menos 6 caracteres"
+              placeholder="Pelo menos 8 caracteres"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
             />
@@ -331,8 +282,8 @@ export function SignupPage() {
 
         {error && <p className="form-error">{error}</p>}
 
-        <button className="button button-primary auth-submit">
-          Criar minha conta <ArrowRight size={16} />
+        <button className="button button-primary auth-submit" disabled={submitting}>
+          {submitting ? 'Criando conta…' : 'Criar minha conta'} <ArrowRight size={16} />
         </button>
       </form>
 
@@ -348,18 +299,42 @@ export function SignupPage() {
 }
 
 export function AccountPage() {
-  const { user, signIn } = useTanager()
-  const [saved, setSaved] = useState(false)
+  const { user, loading, updateProfile } = useTanager()
+ const [saved, setSaved] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
 
-  if (!user) {
+
+
+ if (loading) {
+ return <p className="page-description">Carregando seu perfil…</p>
+ }
+
+ if (!user) {
     return <Navigate to="/entrar" replace />
   }
 
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault()
-    signIn(user)
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2000)
+ const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+ event.preventDefault()
+ const name = String(new FormData(event.currentTarget).get('name') ?? '').trim()
+
+ if (name.length < 2) {
+      setError('Informe um nome com pelo menos 2 caracteres.')
+      return
+    }
+
+    setError('')
+    setSaving(true)
+
+    try {
+      await updateProfile(name)
+      setSaved(true)
+      window.setTimeout(() => setSaved(false), 2000)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Não foi possível salvar.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -368,45 +343,40 @@ export function AccountPage() {
       <h1>Olá, {user.name.split(' ')[0]}.</h1>
       <p className="page-description">Mantenha suas informações atualizadas.</p>
 
-      <form className="account-form panel" onSubmit={handleSubmit}>
+      <form className="account-form panel" onSubmit={handleSubmit} key={user.id}>
         <label>
           Nome
-          <input
-            value={user.name}
-            onChange={(event) => signIn({ ...user, name: event.target.value })}
-          />
+ <input
+ name="name"
+ required
+ minLength={2}
+ defaultValue={user.name}
+ />
         </label>
 
         <label>
           E-mail
-          <input
-            type="email"
-            value={user.email}
-            onChange={(event) => signIn({ ...user, email: event.target.value })}
-          />
+          <input type="email" value={user.email} readOnly />
         </label>
 
         <label>
           Perfil
-          <select
-            value={user.role}
-            onChange={(event) =>
-              signIn({ ...user, role: event.target.value as TanagerUser['role'] })
-            }
-          >
-            <option value="consumer">Público</option>
-            <option value="promoter">Promotor</option>
-            <option value="admin">Administrador</option>
-          </select>
+          <input value={roleLabel(user.role)} readOnly />
         </label>
 
+        {error && <p className="form-error">{error}</p>}
+
         <div className="account-form-bottom">
-          <small>Suas preferências ficam salvas neste dispositivo.</small>
-          <button className="button button-primary">
+          <small>
+            Seu e-mail e perfil são definidos pela equipe Tanager.
+          </small>
+          <button className="button button-primary" disabled={saving}>
             {saved ? (
               <>
                 <Check size={16} /> Salvo
               </>
+            ) : saving ? (
+              'Salvando…'
             ) : (
               'Salvar alterações'
             )}

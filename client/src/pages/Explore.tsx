@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ArrowRight, Search, SlidersHorizontal, Sparkles } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { todayInZone } from '../api/client'
 import { useTanager } from '../hooks/useTanager'
 import type { EventCategory } from '../types'
 import { EventCard, PageTitle } from '../components/UI'
@@ -15,7 +16,7 @@ export default function Explore() {
       .filter(
         (event) =>
           event.status === 'approved' &&
-          event.date >= new Date().toLocaleDateString('sv-SE')
+          event.date >= todayInZone()
       )
       .filter((event) => category === 'Todos' || event.category === category)
       .filter((event) => {

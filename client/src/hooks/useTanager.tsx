@@ -7,174 +7,438 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { categories as defaultCategories, mockEvents } from '../data/mockData'
-import type { EventItem, TanagerUser } from '../types'
-
-const STORAGE_KEYS = {
-  events: 'tanager.events.v1',
-  attendance: 'tanager.attendance.v1',
-  ratings: 'tanager.ratings.v1',
-  user: 'tanager.user.v1',
-  categories: 'tanager.categories.v1',
-}
-
-function stored<T>(key: string, fallback: T): T {
-  try {
-    const value = localStorage.getItem(key)
-    return value ? (JSON.parse(value) as T) : fallback
-  } catch {
-    return fallback
-  }
-}
+import {
+  api,
+  ApiError,
+  toEventItem,
+  todayInZone,
+  toUser,
+  type AccessibilityTag,
+  type Category,
+  type CreateEventInput,
+  type EventSummary,
+} from '../api/client'
+import type { AccessTag, EventItem, TanagerUser } from '../types'
 
 interface TanagerContextValue {
   events: EventItem[]
   eventCategories: string[]
+  categoryOptions: Category[]
+  accessTags: AccessTag[]
+  tagOptions: AccessibilityTag[]
   attendanceIds: string[]
   ratings: Record<string, number>
   user: TanagerUser | null
-  toggleAttendance: (id: string) => void
-  rateEvent: (id: string, rating: number) => void
-  saveEvent: (event: EventItem) => void
-  moderateEvent: (id: string, status: 'approved' | 'rejected') => void
-  addCategory: (category: string) => void
-  removeCategory: (category: string) => void
-  signIn: (user: TanagerUser) => void
-  signOut: () => void
+  loading: boolean
+  error: string
+  clearError: () => void
+  refresh: () => Promise<void>
+  refreshCatalogs: () => Promise<void>
+  toggleAttendance: (id: string) => Promise<void>
+  rateEvent: (id: string, rating: number) => Promise<void>
+  saveEvent: (input: CreateEventInput) => Promise<EventItem>
+  addCategory: (name: string) => Promise<void>
+  removeCategory: (name: string) => Promise<void>
+  signIn: (email: string, password: string) => Promise<TanagerUser>
+  signUp: (input: {
+    name: string
+    email: string
+    password: string
+    role: 'consumer' | 'promoter'
+  }) => Promise<TanagerUser>
+  signOut: () => Promise<void>
+  updateProfile: (name: string) => Promise<TanagerUser>
 }
 
 const TanagerContext = createContext<TanagerContextValue | null>(null)
 
+function messageOf(error: unknown): string {
+  if (error instanceof ApiError) {
+    return error.message
+  }
+
+  if (error instanceof Error) {
+    return error.message
+  }
+
+  return 'Não foi possível concluir a operação.'
+}
+
+
+
+function shiftDate(date: string, days: number): string {
+  const value = new Date(`${date}T12:00:00Z`)
+  value.setUTCDate(value.getUTCDate() + days)
+
+  return value.toISOString().slice(0, 10)
+}
+
+function dedupe(items: EventItem[]): EventItem[] {
+  const byId = new Map<string, EventItem>()
+
+  for (const item of items) {
+    byId.set(item.id, item)
+  }
+
+  return [...byId.values()]
+}
+
+async function loadVisibleEvents(currentUser: TanagerUser | null): Promise<EventItem[]> {
+  const today = todayInZone()
+  const [upcoming, past] = await Promise.all([
+    api.events({ from: today, size: 48, sort: 'startsAt', direction: 'asc' }),
+    api.events({ to: shiftDate(today, -1), size: 24, sort: 'startsAt', direction: 'desc' }),
+  ])
+
+  const publicEvents = [...upcoming.content, ...past.content]
+  let ownEvents: EventSummary[] = []
+
+  if (currentUser && currentUser.role !== 'consumer') {
+    const own = await api.promoterEvents({ size: 48 })
+    ownEvents = own.content
+  }
+
+  return dedupe([...publicEvents, ...ownEvents].map(toEventItem)).sort(
+    (a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time),
+  )
+}
+
+async function includeAttendedEvents(
+  items: EventItem[],
+  attendance: string[],
+): Promise<EventItem[]> {
+  const missing = attendance.filter((id) => !items.some((event) => event.id === id))
+
+  if (!missing.length) {
+    return items
+  }
+
+  const details = await Promise.all(
+    missing.map((id) =>
+      api
+        .event(id)
+        .then((event) => toEventItem(event))
+        .catch(() => null),
+    ),
+  )
+
+  return dedupe([...items, ...details.filter((event): event is EventItem => event !== null)])
+}
+
 export function TanagerProvider({ children }: { children: ReactNode }) {
-  const [events, setEvents] = useState<EventItem[]>(() =>
-    stored(STORAGE_KEYS.events, mockEvents)
-  )
+  const [events, setEvents] = useState<EventItem[]>([])
+  const [categoryOptions, setCategoryOptions] = useState<Category[]>([])
+  const [tagOptions, setTagOptions] = useState<AccessibilityTag[]>([])
+  const [attendanceIds, setAttendanceIds] = useState<string[]>([])
+  const [ratings, setRatings] = useState<Record<string, number>>({})
+  const [user, setUser] = useState<TanagerUser | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
-  const [attendanceIds, setAttendanceIds] = useState<string[]>(() =>
-    stored(STORAGE_KEYS.attendance, ['festival-mar', 'memoria-caiçara'])
-  )
+  const clearError = useCallback(() => setError(''), [])
 
-  const [ratings, setRatings] = useState<Record<string, number>>(() =>
-    stored(STORAGE_KEYS.ratings, { 'memoria-caiçara': 5 })
-  )
+  const refreshCatalogs = useCallback(async () => {
+    const [categories, tags] = await Promise.all([api.categories(), api.accessibilityTags()])
 
-  const [user, setUser] = useState<TanagerUser | null>(() =>
-    stored<TanagerUser | null>(STORAGE_KEYS.user, null)
-  )
+    setCategoryOptions(categories)
+    setTagOptions(tags)
+  }, [])
 
-  const [customCategories, setCustomCategories] = useState<string[]>(() =>
-    stored(STORAGE_KEYS.categories, [])
-  )
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.events, JSON.stringify(events))
-  }, [events])
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.attendance, JSON.stringify(attendanceIds))
-  }, [attendanceIds])
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.ratings, JSON.stringify(ratings))
-  }, [ratings])
-
-  useEffect(() => {
-    if (user) {
-      localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user))
-    } else {
-      localStorage.removeItem(STORAGE_KEYS.user)
-    }
+  const refresh = useCallback(async () => {
+    setEvents(await loadVisibleEvents(user))
   }, [user])
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.categories, JSON.stringify(customCategories))
-  }, [customCategories])
+    let active = true
 
-  const toggleAttendance = useCallback((id: string) => {
-    setAttendanceIds((current) =>
-      current.includes(id)
-        ? current.filter((eventId) => eventId !== id)
-        : [...current, id]
-    )
+    const bootstrap = async () => {
+      try {
+        const [backendUser, categories, tags] = await Promise.all([
+          api.me().catch((cause: unknown) => {
+            if (cause instanceof ApiError && cause.status === 401) {
+              return null
+            }
+
+            throw cause
+          }),
+          api.categories(),
+          api.accessibilityTags(),
+        ])
+
+        if (!active) {
+          return
+        }
+
+        const currentUser = backendUser ? toUser(backendUser) : null
+
+        setUser(currentUser)
+        setCategoryOptions(categories)
+        setTagOptions(tags)
+
+        let attendance: string[] = []
+
+        if (currentUser) {
+          const [attendanceResponse, myRatings] = await Promise.all([
+            api.myAttendance(),
+            api.myRatings(),
+          ])
+
+          if (!active) {
+            return
+          }
+
+          attendance = attendanceResponse
+          setAttendanceIds(attendance)
+          setRatings(
+            Object.fromEntries(myRatings.map((rating) => [rating.eventId, rating.rating])),
+          )
+        }
+
+        const visible = await includeAttendedEvents(
+          await loadVisibleEvents(currentUser),
+          attendance,
+        )
+
+        if (active) {
+          setEvents(visible)
+        }
+      } catch (cause) {
+        if (active) {
+          setError(messageOf(cause))
+        }
+      } finally {
+        if (active) {
+          setLoading(false)
+        }
+      }
+    }
+
+    void bootstrap()
+
+    return () => {
+      active = false
+    }
   }, [])
 
-  const rateEvent = useCallback((id: string, rating: number) => {
-    setRatings((current) => ({ ...current, [id]: rating }))
-  }, [])
-
-  const saveEvent = useCallback((event: EventItem) => {
-    setEvents((current) => [event, ...current])
-  }, [])
-
-  const moderateEvent = useCallback((id: string, status: 'approved' | 'rejected') => {
-    setEvents((current) =>
-      current.map((event) => (event.id === id ? { ...event, status } : event))
-    )
-  }, [])
-
-  const addCategory = useCallback((category: string) => {
-    setCustomCategories((current) => {
-      const alreadyExists =
-        current.some(
-          (item) => item.toLocaleLowerCase('pt-BR') === category.toLocaleLowerCase('pt-BR')
-        ) || defaultCategories.includes(category as typeof defaultCategories[number])
-
-      if (alreadyExists) {
-        return current
+  const toggleAttendance = useCallback(
+    async (id: string) => {
+      if (!user) {
+        setError('Entre na sua conta para confirmar presença.')
+        return
       }
 
-      return [...current, category]
-    })
-  }, [])
+      const attending = attendanceIds.includes(id)
 
-  const removeCategory = useCallback((category: string) => {
-    setCustomCategories((current) => current.filter((item) => item !== category))
-  }, [])
+      try {
+        if (attending) {
+          await api.cancelAttendance(id)
+        } else {
+          await api.confirmAttendance(id)
+        }
 
-  const signIn = useCallback((nextUser: TanagerUser) => {
+        setAttendanceIds((current) =>
+          attending ? current.filter((eventId) => eventId !== id) : [...current, id],
+        )
+        setEvents((current) =>
+          current.map((event) =>
+            event.id === id
+              ? {
+                  ...event,
+                  confirmations: Math.max(
+                    0,
+                    event.confirmations + (attending ? -1 : 1),
+                  ),
+                }
+              : event,
+          ),
+        )
+        setError('')
+      } catch (cause) {
+        setError(messageOf(cause))
+      }
+    },
+    [attendanceIds, user],
+  )
+
+  const rateEvent = useCallback(
+    async (id: string, rating: number) => {
+      if (!user) {
+        setError('Entre na sua conta para avaliar este evento.')
+        return
+      }
+
+      try {
+        await api.rateEvent(id, rating)
+        setRatings((current) => ({ ...current, [id]: rating }))
+        setError('')
+      } catch (cause) {
+        setError(messageOf(cause))
+      }
+    },
+    [user],
+  )
+
+  const saveEvent = useCallback(
+    async (input: CreateEventInput) => {
+      const created = toEventItem(await api.createEvent(input))
+
+      setEvents((current) => dedupe([created, ...current]))
+      setError('')
+
+      return created
+    },
+    [],
+  )
+
+  const addCategory = useCallback(async (name: string) => {
+    await api.createCategory(name)
+    await refreshCatalogs()
+  }, [refreshCatalogs])
+
+  const removeCategory = useCallback(
+    async (name: string) => {
+      const category = categoryOptions.find((item) => item.name === name)
+
+      if (!category) {
+        throw new ApiError('Categoria não encontrada.')
+      }
+
+      await api.deleteCategory(category.id)
+      await refreshCatalogs()
+    },
+    [categoryOptions, refreshCatalogs],
+  )
+
+  const afterAuthentication = useCallback(async (nextUser: TanagerUser) => {
     setUser(nextUser)
+    const [attendance, myRatings, baseEvents] = await Promise.all([
+      api.myAttendance(),
+      api.myRatings(),
+      loadVisibleEvents(nextUser),
+    ])
+
+    setAttendanceIds(attendance)
+    setRatings(Object.fromEntries(myRatings.map((rating) => [rating.eventId, rating.rating])))
+    setEvents(await includeAttendedEvents(baseEvents, attendance))
+    setError('')
   }, [])
 
-  const signOut = useCallback(() => {
+  const signIn = useCallback(
+    async (email: string, password: string) => {
+      const response = await api.login(email, password)
+      const next = toUser(response.user)
+
+      await afterAuthentication(next)
+
+      return next
+    },
+    [afterAuthentication],
+  )
+
+  const signUp = useCallback(
+    async (input: {
+      name: string
+      email: string
+      password: string
+      role: 'consumer' | 'promoter'
+    }) => {
+      const response = await api.register({
+        ...input,
+        role: input.role === 'promoter' ? 'PROMOTER' : 'CONSUMER',
+      })
+      const next = toUser(response.user)
+
+      await afterAuthentication(next)
+
+      return next
+    },
+    [afterAuthentication],
+  )
+
+  const signOut = useCallback(async () => {
+    try {
+      await api.logout()
+    } catch {
+         }
+
     setUser(null)
+    setAttendanceIds([])
+    setRatings({})
+
+    try {
+      setEvents(await loadVisibleEvents(null))
+    } catch (cause) {
+      setError(messageOf(cause))
+    }
+  }, [])
+
+  const updateProfile = useCallback(async (name: string) => {
+    const updated = toUser(await api.updateProfile({ name }))
+
+    setUser(updated)
+
+    return updated
   }, [])
 
   const eventCategories = useMemo(
-    () => [...defaultCategories, ...customCategories],
-    [customCategories]
+    () => categoryOptions.map((category) => category.name),
+    [categoryOptions],
+  )
+
+  const accessTags = useMemo(
+    () => tagOptions.map((tag) => tag.label as AccessTag),
+    [tagOptions],
   )
 
   const value = useMemo(
     () => ({
       events,
       eventCategories,
+      categoryOptions,
+      accessTags,
+      tagOptions,
       attendanceIds,
       ratings,
       user,
+      loading,
+      error,
+      clearError,
+      refresh,
+      refreshCatalogs,
       toggleAttendance,
       rateEvent,
       saveEvent,
-      moderateEvent,
       addCategory,
       removeCategory,
       signIn,
+      signUp,
       signOut,
+      updateProfile,
     }),
     [
-      events,
-      eventCategories,
-      attendanceIds,
-      ratings,
-      user,
-      toggleAttendance,
-      rateEvent,
-      saveEvent,
-      moderateEvent,
+      accessTags,
       addCategory,
+      attendanceIds,
+      categoryOptions,
+      clearError,
+      error,
+      eventCategories,
+      events,
+      loading,
+      rateEvent,
+      ratings,
+      refresh,
+      refreshCatalogs,
       removeCategory,
+      saveEvent,
       signIn,
       signOut,
-    ]
+      signUp,
+      tagOptions,
+      toggleAttendance,
+      updateProfile,
+      user,
+    ],
   )
 
   return <TanagerContext.Provider value={value}>{children}</TanagerContext.Provider>

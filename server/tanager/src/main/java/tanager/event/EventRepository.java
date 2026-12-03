@@ -17,7 +17,19 @@ public interface EventRepository extends JpaRepository<Event, UUID>, JpaSpecific
 
     Optional<Event> findBySlug(String slug);
 
+    List<Event> findByIdInAndStatusOrderByStartsAtAsc(
+            Collection<UUID> ids, EventStatus status);
+
     boolean existsBySlug(String slug);
+
+    @Query(value = "select count(*) from events", nativeQuery = true)
+    long countIncludingDeleted();
+
+    @Query(value = "select count(*) from events where slug = :slug", nativeQuery = true)
+    long countAnyBySlug(@Param("slug") String slug);
+
+    @Query(value = "select count(*) from events where category_id = :categoryId", nativeQuery = true)
+    long countAnyByCategoryId(@Param("categoryId") UUID categoryId);
 
     List<Event> findByCategoryIdAndStatusAndStartsAtAfterAndIdNot(
             UUID categoryId, EventStatus status, Instant after, UUID excludedId, Pageable pageable);

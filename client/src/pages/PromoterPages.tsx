@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, type FormEvent, type ReactNode } from 'react'
+import { useState, useEffect, useCallback, useRef, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -9,17 +9,19 @@ import {
   Clock3,
   Eye,
   FilePlus2,
-  MapPin,
+  ImagePlus,
+ MapPin,
   MousePointer2,
   Plus,
   ShieldCheck,
+  Star,
   Users,
 } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
-import { accessTags } from '../data/mockData'
+import { api, ApiError, mediaUrl, todayInZone, type CreateEventInput, type EventAnalytics } from '../api/client'
 import { useTanager } from '../hooks/useTanager'
-import type { AccessTag, EventCategory, EventItem } from '../types'
+import type { AccessTag, EventItem } from '../types'
 import { EmptyState, PageTitle } from '../components/UI'
 import { MapContainer, TileLayer, Marker, useMap } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -34,13 +36,8 @@ function MapPicker({ onSelect }: MapPickerProps) {
   const map = useMap()
 
   useEffect(() => {
-    if (!map) {
-      return
-    }
-
     const handler = (event: LeafletMouseEvent) => {
-      const { lat, lng } = event.latlng
-      onSelect(lat, lng)
+      onSelect(event.latlng.lat, event.latlng.lng)
     }
 
     map.on('click', handler)
@@ -62,7 +59,11 @@ export default function PromoterPages({ analyticsOnly = false }: PromoterPagesPr
   const { id } = useParams()
 
   const eventList = events
-    .filter((event) => event.status === 'approved' || event.status === 'pending')
+    .filter(
+      (event) =>
+        (user?.role === 'admin' || event.createdById === user?.id) &&
+        (event.status === 'approved' || event.status === 'pending'),
+    )
     .sort((a, b) => a.date.localeCompare(b.date))
 
   const selected =
@@ -70,11 +71,7 @@ export default function PromoterPages({ analyticsOnly = false }: PromoterPagesPr
     eventList.find((event) => event.status === 'approved') ??
     eventList[0]
 
-  const submitted = events.filter(
-    (event) =>
-      event.status === 'pending' &&
-      (event.createdBy === user?.name || event.id === 'show-pend')
-  )
+  const submitted = eventList.filter((event) => event.status === 'pending')
 
   if (analyticsOnly && !selected) {
     return (
@@ -90,15 +87,12 @@ export default function PromoterPages({ analyticsOnly = false }: PromoterPagesPr
   }
 
   const approvedEvents = eventList.filter((item) => item.status === 'approved')
-
   const totalConfirmations = approvedEvents
     .reduce((sum, item) => sum + item.confirmations, 0)
     .toLocaleString('pt-BR')
-
   const totalViews = approvedEvents
     .reduce((sum, item) => sum + item.views, 0)
     .toLocaleString('pt-BR')
-
   const publishedCount = approvedEvents.length.toString()
   const submittedCount = submitted.length.toString()
 
@@ -281,18 +275,78 @@ interface AnalyticsPageProps {
 
 function AnalyticsPage({ event, events }: AnalyticsPageProps) {
   const navigate = useNavigate()
-  const forecast = event.confirmations + Math.round(event.confirmations * 0.22)
-  const maxAge = Math.max(...event.ageRanges.map((item) => item.value), 1)
+  const [analytics, setAnalytics] = useState<EventAnalytics | null>(null)
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null)
+  const [loadError, setLoadError] = useState('')
 
-  const sourceValues = [
-    Math.round(event.views * 0.46),
-    Math.round(event.views * 0.32),
-    Math.round(event.views * 0.22),
-  ]
+  useEffect(() => {
+    let active = true
 
-  const conversionRate = event.views
-    ? `${Math.round((event.confirmations / event.views) * 100)}%`
-    : '0%'
+    setAnalytics(null)
+    setLoadError('')
+
+    api
+      .eventAnalytics(event.id)
+      .then((response) => {
+        if (active) {
+          setAnalytics(response)
+        setLoadedAt(new Date())
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setLoadError(
+            cause instanceof ApiError ? cause.message : 'Não foi possível carregar os dados.',
+          )
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [event.id])
+
+  const views = analytics?.views ?? event.views
+  const confirmations = analytics?.confirmations ?? event.confirmations
+  const ages = (analytics?.ageBuckets ?? []).map((bucket) => ({
+    label: bucket.label,
+    value: Math.round(bucket.share),
+  }))
+  const sources = analytics?.sources ?? []
+  const maxAge = Math.max(...ages.map((item) => item.value), 1)
+  const conversionRate = analytics
+    ? `${Math.round(analytics.conversionRate)}%`
+    : views
+      ? `${Math.round((confirmations / views) * 100)}%`
+      : '0%'
+  const ratingCount = analytics?.ratingCount ?? 0
+  const ratingValue = ratingCount ? `${analytics?.averageRating.toFixed(1)} / 5` : '—'
+  const ratingHint = ratingCount
+    ? `${ratingCount} ${ratingCount === 1 ? 'avaliação' : 'avaliações'}`
+    : 'sem avaliações ainda'
+  const sourcePalette = ['#b9030f', '#e28b77', '#efc788', '#6d8ea6', '#9b8ab0']
+  const hasSources = sources.some((item) => item.share > 0)
+  let cursor = 0
+  const donutStops = sources.map((item, index) => {
+    const start = cursor
+    cursor += item.share
+    return `${sourcePalette[index % sourcePalette.length]} ${start}% ${cursor}%`
+  })
+  const donutBackground = hasSources
+    ? `conic-gradient(${donutStops.join(', ')})`
+    : '#f1e9e5'
+
+  const sourceLabel = (source: string) => {
+    const labels: Record<string, string> = {
+      DIRECT: 'Acesso direto',
+      SEARCH: 'Busca',
+      MAP: 'Mapa',
+      SOCIAL: 'Redes sociais',
+      SHARED_LINK: 'Compartilhamentos',
+    }
+
+    return labels[source] ?? source
+  }
 
   return (
     <>
@@ -327,21 +381,26 @@ function AnalyticsPage({ event, events }: AnalyticsPageProps) {
             ))}
           </select>
         </label>
-        <span>Atualizado agora · dados demonstrativos</span>
+        <span>
+      {loadError ||
+        (loadedAt
+          ? `Atualizado às ${format(loadedAt, 'HH:mm')} · dados agregados`
+          : 'Carregando dados agregados…')}
+    </span>
       </div>
 
       <div className="metric-grid analytics-metrics">
         <Metric
           icon={<Users size={18} />}
           label="Confirmaram presença"
-          value={event.confirmations.toLocaleString('pt-BR')}
+          value={confirmations.toLocaleString('pt-BR')}
           hint="pessoas interessadas no evento"
           tone="red"
         />
         <Metric
           icon={<Eye size={18} />}
           label="Visitas na página"
-          value={event.views.toLocaleString('pt-BR')}
+          value={views.toLocaleString('pt-BR')}
           hint="visualizações até agora"
           tone="blue"
         />
@@ -353,10 +412,10 @@ function AnalyticsPage({ event, events }: AnalyticsPageProps) {
           tone="gold"
         />
         <Metric
-          icon={<BarChart3 size={18} />}
-          label="Público estimado"
-          value={forecast.toLocaleString('pt-BR')}
-          hint="estimativa baseada em confirmações"
+          icon={<Star size={18} />}
+          label="Avaliação média"
+          value={ratingValue}
+          hint={ratingHint}
           tone="purple"
         />
       </div>
@@ -366,25 +425,29 @@ function AnalyticsPage({ event, events }: AnalyticsPageProps) {
           <div className="section-heading">
             <div>
               <p className="eyebrow">Quem se interessa</p>
-              <h2>Faixa etária estimada</h2>
+              <h2>Faixa etária do público</h2>
             </div>
             <span className="chart-unit">Percentual</span>
           </div>
 
-          <div className="bar-chart">
-            {event.ageRanges.map((item) => (
-              <div key={item.label} className="bar-chart-column">
-                <strong>{item.value}%</strong>
-                <div className="bar-track">
-                  <i style={{ height: `${Math.max((item.value / maxAge) * 100, 4)}%` }} />
+          {ages.length ? (
+            <div className="bar-chart">
+              {ages.map((item) => (
+                <div key={item.label} className="bar-chart-column">
+                  <strong>{item.value}%</strong>
+                  <div className="bar-track">
+                    <i style={{ height: `${Math.max((item.value / maxAge) * 100, 4)}%` }} />
+                  </div>
+                  <span>{item.label}</span>
                 </div>
-                <span>{item.label}</span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          ) : (
+            <p className="chart-caption">Ainda não há dados demográficos suficientes.</p>
+          )}
 
           <p className="chart-caption">
-            Estimativa agregada com base na faixa etária informada por interessados.
+            Dados agregados com base na faixa etária informada por interessados.
           </p>
         </section>
 
@@ -397,26 +460,24 @@ function AnalyticsPage({ event, events }: AnalyticsPageProps) {
           </div>
 
           <div className="source-chart">
-            <div className="donut-chart">
+            <div className="donut-chart" style={{ background: donutBackground }}>
               <div>
-                <strong>{event.views.toLocaleString('pt-BR')}</strong>
+                <strong>{views.toLocaleString('pt-BR')}</strong>
                 <span>visitas</span>
               </div>
             </div>
 
             <div className="source-legend">
-              <span>
-                <i className="source-one" />
-                Agenda Tanager <strong>{sourceValues[0]}</strong>
-              </span>
-              <span>
-                <i className="source-two" />
-                Compartilhamentos <strong>{sourceValues[1]}</strong>
-              </span>
-              <span>
-                <i className="source-three" />
-                Busca e mapa <strong>{sourceValues[2]}</strong>
-              </span>
+              {sources.length ? (
+                sources.map((item, index) => (
+                  <span key={item.source}>
+                    <i style={{ background: sourcePalette[index % sourcePalette.length] }} />
+                    {sourceLabel(item.source)} <strong>{Math.round(item.share)}%</strong>
+                  </span>
+                ))
+              ) : (
+                <span>Sem visitas registradas ainda.</span>
+              )}
             </div>
           </div>
 
@@ -438,11 +499,13 @@ function AnalyticsPage({ event, events }: AnalyticsPageProps) {
   )
 }
 
+type PriceType = 'FREE' | 'PAID' | 'DONATION'
+
 export function NewEventPage() {
-  const { saveEvent, user, eventCategories } = useTanager()
+  const { saveEvent, user, categoryOptions, tagOptions } = useTanager()
   const navigate = useNavigate()
   const [title, setTitle] = useState('')
-  const [category, setCategory] = useState<EventCategory>('Música')
+  const [category, setCategory] = useState('')
   const [date, setDate] = useState('')
   const [time, setTime] = useState('18:00')
   const [endTime, setEndTime] = useState('21:00')
@@ -450,15 +513,84 @@ export function NewEventPage() {
   const [address, setAddress] = useState('')
   const [neighborhood, setNeighborhood] = useState('Centro')
   const [description, setDescription] = useState('')
-  const [price, setPrice] = useState('Gratuito')
+  const [priceType, setPriceType] = useState<PriceType>('FREE')
+  const [amount, setAmount] = useState('')
   const [image, setImage] = useState('')
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState('')
   const [tags, setTags] = useState<AccessTag[]>([])
   const [partners, setPartners] = useState('')
   const [latitude, setLatitude] = useState(CARAGUATUBA_CENTER[0])
   const [longitude, setLongitude] = useState(CARAGUATUBA_CENTER[1])
+  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+ const [geocoding, setGeocoding] = useState(false)
+ const [geocodeStatus, setGeocodeStatus] = useState('')
+ const [geocodeError, setGeocodeError] = useState('')
+ const geocodeSequence = useRef(0)
+ const geocodeTimer = useRef<number | null>(null)
 
-  const handleMapSelect = useCallback((lat: number, lng: number) => {
+  useEffect(() => {
+    if (!category && categoryOptions.length) {
+      setCategory(categoryOptions[0].name)
+    }
+  }, [category, categoryOptions])
+
+  useEffect(() => () => {
+ if (geocodeTimer.current !== null) {
+ window.clearTimeout(geocodeTimer.current)
+ }
+ }, [])
+
+ const handleMapSelect = useCallback((lat: number, lng: number) => {
+ setGeocodeError('')
+ setGeocodeStatus('Buscando endereço…')
+ setGeocoding(true)
+
+ const sequence = ++geocodeSequence.current
+
+ if (geocodeTimer.current !== null) {
+ window.clearTimeout(geocodeTimer.current)
+ }
+
+ geocodeTimer.current = window.setTimeout(() => {
+ api.reverseGeocode(lat, lng)
+ .then((result) => {
+ if (sequence !== geocodeSequence.current) {
+ return
+ }
+
+ if (result.address) {
+ setAddress(result.address)
+ }
+
+ if (result.neighborhood) {
+ setNeighborhood(result.neighborhood)
+ }
+
+ const summary = result.displayName
+ || [result.address, result.neighborhood].filter(Boolean).join(' - ')
+
+ setGeocodeStatus(summary ? `Endereço identificado: ${summary}` : 'Endereço identificado.')
+ })
+ .catch((cause: unknown) => {
+ if (sequence !== geocodeSequence.current) {
+ return
+ }
+
+ setGeocodeStatus('')
+ setGeocodeError(
+ cause instanceof ApiError
+ ? cause.message
+ : 'Não foi possível identificar o endereço neste ponto.',
+ )
+ })
+ .finally(() => {
+ if (sequence === geocodeSequence.current) {
+ setGeocoding(false)
+ }
+ })
+ }, 400)
     setLatitude(lat)
     setLongitude(lng)
   }, [])
@@ -467,64 +599,142 @@ export function NewEventPage() {
     setTags((current) =>
       current.includes(tag)
         ? current.filter((item) => item !== tag)
-        : [...current, tag]
+        : [...current, tag],
     )
   }
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
+  const handleImageUpload = async (input: ChangeEvent<HTMLInputElement>) => {
+    const file = input.target.files?.[0]
 
-    const parsedPartners = partners
-      ? partners
-          .split(',')
-          .map((name) => ({
-            name: name.trim(),
-            category: 'Comércio local',
-            distance: 'Próximo',
-            detail: 'Sugestão para completar o passeio',
-          }))
-          .filter((partner) => partner.name)
-      : []
-
-    const next: EventItem = {
-      id: `evento-${Date.now()}`,
-      title,
-      category,
-      date,
-      time,
-      endTime,
-      venue,
-      address: address || venue,
-      neighborhood,
-      latitude,
-      longitude,
-      description,
-      image:
-        image ||
-        'https://images.unsplash.com/photo-1501386761578-eac5c94b800a?auto=format&fit=crop&w=1200&q=85',
-      price,
-      tags,
-      organizer: user?.name ?? 'Promotor local',
-      status: 'pending',
-      confirmations: 0,
-      views: 0,
-      ageRanges: [
-        { label: '18–24', value: 0 },
-        { label: '25–34', value: 0 },
-        { label: '35–44', value: 0 },
-        { label: '45+', value: 0 },
-      ],
-      partners: parsedPartners,
-      createdBy: user?.name,
+    if (!file) {
+      return
     }
 
-    if (new Date(`${date}T${time}`) < new Date()) {
+    setUploadError('')
+    setUploading(true)
+
+    try {
+      const media = await api.uploadMedia(file)
+      setImage(media.url)
+    } catch (cause) {
+      setUploadError(
+        cause instanceof ApiError ? cause.message : 'Não foi possível enviar a imagem.',
+      )
+    } finally {
+      setUploading(false)
+      input.target.value = ''
+    }
+  }
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    setError('')
+
+    if (!image) {
+      setError('Envie uma imagem de capa para o evento.')
+      return
+    }
+
+    const categoryOption = categoryOptions.find((item) => item.name === category)
+
+    if (!categoryOption) {
+      setError('Escolha uma categoria válida.')
+      return
+    }
+
+    if (!date || !time || !endTime) {
+      setError('Informe a data e os horários do evento.')
+      return
+    }
+
+    const startsAt = new Date(`${date}T${time}:00-03:00`)
+    const endDate = endTime <= time
+      ? new Date(new Date(`${date}T12:00:00Z`).getTime() + 86_400_000)
+          .toISOString()
+          .slice(0, 10)
+      : date
+    const endsAt = new Date(`${endDate}T${endTime}:00-03:00`)
+
+    if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime())) {
+      setError('Data ou horário inválido.')
+      return
+    }
+
+    if (startsAt <= new Date()) {
       setError('Escolha uma data e horário futuros para o evento.')
       return
     }
 
-    saveEvent(next)
-    navigate('/promotor')
+    if (endsAt <= startsAt) {
+      setError('O término precisa ser depois do início.')
+      return
+    }
+
+    let priceCents: number | null = null
+    let priceLabel = 'Gratuito'
+
+    if (priceType === 'PAID') {
+      const normalized = Number(amount.replace(',', '.'))
+
+      if (!Number.isFinite(normalized) || normalized <= 0) {
+        setError('Informe um valor válido para o ingresso.')
+        return
+      }
+
+      priceCents = Math.round(normalized * 100)
+      priceLabel = normalized.toLocaleString('pt-BR', {
+        style: 'currency',
+        currency: 'BRL',
+      })
+    } else if (priceType === 'DONATION') {
+      priceLabel = 'Contribuição voluntária'
+    }
+
+    const partnerList = partners
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean)
+      .map((name) => ({
+        name,
+        category: '',
+        detail: '',
+        distance: '',
+      }))
+
+    const payload: CreateEventInput = {
+      title: title.trim(),
+      description: description.trim(),
+      categorySlug: categoryOption.slug,
+      venue: {
+        name: venue.trim(),
+        address: address.trim() || venue.trim(),
+        neighborhood: neighborhood.trim(),
+        latitude,
+        longitude,
+      },
+      startsAt: startsAt.toISOString(),
+      endsAt: endsAt.toISOString(),
+      priceType,
+      priceCents,
+      priceLabel,
+      coverImageUrl: image.trim() || null,
+      organizerName: user?.name ?? 'Organização do evento',
+      accessibilityTagSlugs: tagOptions
+        .filter((tag) => tags.includes(tag.label as AccessTag))
+        .map((tag) => tag.slug),
+      partners: partnerList,
+    }
+
+    setSubmitting(true)
+
+    try {
+      await saveEvent(payload)
+      navigate('/promotor')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Não foi possível enviar o evento.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -565,24 +775,42 @@ export function NewEventPage() {
             <label>
               Categoria
               <select
+                required
                 value={category}
-                onChange={(e) => setCategory(e.target.value as EventCategory)}
+                onChange={(e) => setCategory(e.target.value)}
               >
-                {eventCategories.map((item) => (
-                  <option key={item}>{item}</option>
+                {categoryOptions.map((item) => (
+                  <option key={item.id} value={item.name}>
+                    {item.name}
+                  </option>
                 ))}
               </select>
             </label>
 
             <label>
-              Valor
-              <input
-                required
-                value={price}
-                onChange={(e) => setPrice(e.target.value)}
-                placeholder="Gratuito ou R$ 20"
-              />
+              Tipo de entrada
+              <select
+                value={priceType}
+                onChange={(e) => setPriceType(e.target.value as PriceType)}
+              >
+                <option value="FREE">Gratuito</option>
+                <option value="PAID">Pago</option>
+                <option value="DONATION">Contribuição voluntária</option>
+              </select>
             </label>
+
+            {priceType === 'PAID' && (
+              <label>
+                Valor (R$)
+                <input
+                  required
+                  inputMode="decimal"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  placeholder="Ex.: 20,00"
+                />
+              </label>
+            )}
 
             <label className="form-wide">
               Descrição
@@ -615,7 +843,7 @@ export function NewEventPage() {
               <input
                 required
                 type="date"
-                min={new Date().toLocaleDateString('sv-SE')}
+                min={todayInZone()}
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
               />
@@ -671,18 +899,26 @@ export function NewEventPage() {
             </label>
           </div>
 
-          <div className="map-picker">
+          <div className="map-picker" aria-busy={geocoding}>
             <MapContainer
               center={[latitude, longitude]}
               zoom={16}
               style={{ height: '300px', width: '100%' }}
-              attributionControl={false}
-              zoomControl={false}
+                           zoomControl={false}
             >
               <MapPicker onSelect={handleMapSelect} />
-              <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+              <TileLayer
+ url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+ attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+ />
               <Marker position={[latitude, longitude]} icon={eventMarkerIcon} />
             </MapContainer>
+
+ {(geocodeStatus || geocodeError) && (
+ <p className={`map-geocode-status${geocodeError ? ' is-error' : ''}`} aria-live="polite">
+ {geocodeError || geocodeStatus}
+ </p>
+ )}
 
             <div className="map-coords">
               <span>
@@ -708,44 +944,54 @@ export function NewEventPage() {
           </div>
 
           <div className="form-grid">
-            <label className="form-wide">
-              Imagem do evento (link)
-              <input
-                type="url"
-                value={image}
-                onChange={(e) => setImage(e.target.value)}
-                placeholder="https://…"
-              />
-              <small>Use uma imagem pública em formato JPG ou PNG.</small>
-            </label>
+            <div className="form-wide cover-upload">
+   <span className="cover-upload-label">Imagem de capa</span>
+   <label className="cover-upload-control">
+    <ImagePlus size={20} />
+    <span>
+     <strong>{uploading ? 'Enviando imagem…' : image ? 'Trocar imagem' : 'Escolher imagem'}</strong>
+     <small>JPG, PNG, WebP ou AVIF · até 8 MB</small>
+    </span>
+    <input
+     type="file"
+     accept="image/jpeg,image/png,image/webp,image/avif"
+     onChange={handleImageUpload}
+     disabled={uploading}
+     aria-label="Selecionar imagem de capa"
+    />
+   </label>
+  </div>
 
-            {image && (
-              <img
-                className="event-form-preview"
-                src={image}
-                alt="Prévia da imagem do evento"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none'
-                }}
-              />
-            )}
+          {uploadError && <p className="form-error form-wide">{uploadError}</p>}
 
-            <fieldset className="form-wide access-fieldset">
+          {image && (
+            <img
+              className="event-form-preview"
+              src={mediaUrl(image)}
+              alt="Prévia da imagem do evento"
+            />
+          )}
+
+          <fieldset className="form-wide access-fieldset">
               <legend>Recursos de acessibilidade confirmados</legend>
               <div className="tag-checkbox-grid">
-                {accessTags.map((tag) => (
-                  <label
-                    key={tag}
-                    className={`tag-checkbox${tags.includes(tag) ? ' checked' : ''}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={tags.includes(tag)}
-                      onChange={() => toggleTag(tag)}
-                    />
-                    <span>{tag}</span>
-                  </label>
-                ))}
+                {tagOptions.map((tag) => {
+                  const label = tag.label as AccessTag
+
+                  return (
+                    <label
+                      key={tag.slug}
+                      className={`tag-checkbox${tags.includes(label) ? ' checked' : ''}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={tags.includes(label)}
+                        onChange={() => toggleTag(label)}
+                      />
+                      <span>{tag.label}</span>
+                    </label>
+                  )
+                })}
               </div>
               <small>Ao publicar, você confirma que esses recursos estarão disponíveis no evento.</small>
             </fieldset>
@@ -768,8 +1014,8 @@ export function NewEventPage() {
           <p>
             <ShieldCheck size={16} /> Seu evento será publicado após aprovação administrativa.
           </p>
-          <button className="button button-primary">
-            Enviar para análise <ArrowRight size={16} />
+          <button className="button button-primary" disabled={submitting || geocoding}>
+            {geocoding ? 'Localizando endereço…' : submitting ? 'Enviando…' : 'Enviar para análise'} <ArrowRight size={16} />
           </button>
         </div>
       </form>

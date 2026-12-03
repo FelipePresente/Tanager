@@ -1,6 +1,5 @@
 import {
-  Bird,
-  CalendarDays,
+   CalendarDays,
   Compass,
   LogOut,
   MapPin,
@@ -10,7 +9,7 @@ import {
   Sparkles,
   UserRound,
 } from 'lucide-react'
-import logo from './logo'
+import { Brand } from './Brand'
 import { Link, NavLink, Outlet } from 'react-router-dom'
 import { useTanager } from '../hooks/useTanager'
 
@@ -23,7 +22,7 @@ const publicLinks = [
 ]
 
 export function AppLayout() {
-  const { user, signOut } = useTanager()
+  const { user, signOut, error, clearError, loading } = useTanager()
 
   const roleLink =
     user?.role === 'promoter'
@@ -36,14 +35,7 @@ export function AppLayout() {
     <div className="app-shell">
       <header className="topbar">
         <div className="topbar-inner">
-          <Link className="brand" to="/" aria-label="Tanager, ir para agenda">
-            <span className="brand-mark">
-              <img src={logo} alt="" />
-            </span>
-            <span>
-              Tanager<span className="brand-period">.</span>
-            </span>
-          </Link>
+          <Brand />
 
           <nav className="main-nav" aria-label="Navegação principal">
             {publicLinks.map(({ to, label, icon: Icon, end }) => (
@@ -96,27 +88,33 @@ export function AppLayout() {
         </div>
       </header>
 
+      {(error || loading) && (
+        <div className={`api-banner${error ? ' api-banner-error' : ''}`} role="status">
+          <span>{error || 'Atualizando a agenda…'}</span>
+          {error && (
+            <button type="button" onClick={clearError} aria-label="Fechar aviso">
+              Fechar
+            </button>
+          )}
+        </div>
+      )}
+
       <main className="page-wrap">
         <Outlet />
       </main>
 
       <footer className="footer">
         <div className="footer-inner">
-          <Link className="footer-brand" to="/">
-            <span className="brand-mark">
-              <Bird size={18} />
-            </span>
-            <span>Tanager</span>
-          </Link>
+          <Brand className="footer-brand" />
 
           <p>
             Uma cidade inteira para descobrir. <span>Caraguatatuba, SP</span>
           </p>
 
           <div className="footer-links">
-            <Link to="/noticias">Sobre o projeto</Link>
-            <Link to="/explorar">Acessibilidade</Link>
-            <span>© 2026 Tanager</span>
+            <Link to="/noticias">Notícias</Link>
+            <Link to="/explorar">Descobrir eventos</Link>
+            <span>© {new Date().getFullYear()} Tanager</span>
           </div>
         </div>
       </footer>

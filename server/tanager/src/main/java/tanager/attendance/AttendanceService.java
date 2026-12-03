@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import lombok.RequiredArgsConstructor;
 import tanager.event.EventService;
+import tanager.event.dto.EventSummaryResponse;
 import tanager.shared.error.ApiException;
 import tanager.shared.security.UserPrincipal;
 
@@ -47,6 +48,14 @@ public class AttendanceService {
         return attendanceRepository.findByUserIdOrderByCreatedAtDesc(principal.id()).stream()
                 .map(attendance -> attendance.getEventId().toString())
                 .toList();
+    }
+
+    public List<EventSummaryResponse> confirmedEvents(UserPrincipal principal) {
+        List<UUID> eventIds = attendanceRepository.findByUserIdOrderByCreatedAtDesc(principal.id()).stream()
+                .map(attendance -> attendance.getEventId())
+                .toList();
+
+        return eventService.summariesByIds(eventIds);
     }
 
     public boolean hasAttended(UUID eventId, UUID userId) {

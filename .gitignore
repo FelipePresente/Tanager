@@ -1,4 +1,11 @@
-# Logs
+.env
+.env.*
+!.env.example
+
+server/tanager/src/main/resources/application-local.properties
+server/tanager/uploads/
+uploads/
+
 logs
 *.log
 npm-debug.log*
@@ -12,7 +19,6 @@ dist
 dist-ssr
 *.local
 
-# Editor directories and files
 .vscode/*
 !.vscode/extensions.json
 .idea

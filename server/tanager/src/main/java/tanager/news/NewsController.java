@@ -55,6 +55,12 @@ public class NewsController {
         return newsService.adminList(status, pageable);
     }
 
+    @GetMapping("/admin/articles/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ArticleResponse adminDetail(@PathVariable UUID id) {
+        return newsService.adminDetail(id);
+    }
+
     @PostMapping("/admin/articles")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ArticleResponse> create(

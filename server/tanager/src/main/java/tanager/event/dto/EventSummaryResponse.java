@@ -16,10 +16,15 @@ public record EventSummaryResponse(
         Instant endsAt,
         String venueName,
         String neighborhood,
+        double latitude,
+        double longitude,
         PriceType priceType,
         String priceLabel,
         String coverImageUrl,
         List<AccessibilityTagResponse> accessibilityTags,
         EventStatus status,
-        int confirmedCount) {
+        String rejectionReason,
+        int confirmedCount,
+        int viewsCount,
+        String createdById) {
 }

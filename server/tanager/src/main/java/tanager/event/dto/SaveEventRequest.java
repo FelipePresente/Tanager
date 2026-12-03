@@ -49,5 +49,5 @@ public record SaveEventRequest(
 
         List<@NotBlank String> accessibilityTagSlugs,
 
-        List<@Valid PartnerRequest> partners) {
+        List<@NotNull @Valid PartnerRequest> partners) {
 }

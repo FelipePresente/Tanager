@@ -62,9 +62,13 @@ public class UserService {
         return PageResponse.from(page, UserResponse::from);
     }
 
-    @Transactional
-    public UserResponse changeStatus(UUID id, UserStatus status) {
-        User user = require(id);
+ @Transactional
+ public UserResponse changeStatus(UserPrincipal actor, UUID id, UserStatus status) {
+ User user = require(id);
+
+ if (user.getId().equals(actor.id()) && status == UserStatus.SUSPENDED) {
+ throw ApiException.conflict("Você não pode suspender a própria conta.");
+ }
 
         user.setStatus(status);
 

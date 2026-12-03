@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.SQLRestriction;
 import org.hibernate.type.SqlTypes;
@@ -15,6 +16,7 @@ import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
+import jakarta.persistence.Index;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
@@ -32,7 +34,13 @@ import lombok.Setter;
 import tanager.shared.domain.BaseEntity;
 
 @Entity
-@Table(name = "events")
+@Table(name = "events",
+        indexes = {
+                @Index(name = "idx_event_status_starts", columnList = "status, starts_at"),
+                @Index(name = "idx_event_created_by", columnList = "created_by"),
+                @Index(name = "idx_event_category", columnList = "category_id"),
+                @Index(name = "idx_event_venue", columnList = "venue_id"),
+                @Index(name = "idx_event_published_at", columnList = "published_at") })
 @SQLRestriction("deleted_at IS NULL")
 @Getter
 @Setter
@@ -106,6 +114,7 @@ public class Event extends BaseEntity {
     private long version;
 
     @ManyToMany(fetch = FetchType.LAZY)
+    @BatchSize(size = 100)
     @JoinTable(
             name = "event_accessibility_tags",
             joinColumns = @JoinColumn(name = "event_id"),
@@ -113,6 +122,7 @@ public class Event extends BaseEntity {
     private Set<AccessibilityTag> accessibilityTags = new LinkedHashSet<>();
 
     @OneToMany(mappedBy = "event", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @BatchSize(size = 100)
     @OrderBy("sortOrder ASC")
     private List<EventPartner> partners = new ArrayList<>();
 

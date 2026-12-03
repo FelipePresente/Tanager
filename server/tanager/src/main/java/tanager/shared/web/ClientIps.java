@@ -15,17 +15,26 @@ public final class ClientIps {
     }
 
     public static String of(HttpServletRequest request) {
+
+        String remote = request.getRemoteAddr();
+
+        if (remote != null && !remote.isBlank()) {
+            return remote.trim();
+        }
+
         String forwarded = request.getHeader(FORWARDED_FOR);
 
         if (forwarded != null && !forwarded.isBlank()) {
             String[] hops = forwarded.split(",");
 
-            return hops[hops.length - 1].trim();
+            for (String hop : hops) {
+                if (!hop.isBlank()) {
+                    return hop.trim();
+                }
+            }
         }
 
-        String realIp = request.getRemoteAddr();
-
-        return realIp == null || realIp.isBlank() ? "desconhecido" : realIp;
+        return "desconhecido";
     }
 
     public static String hash(String value) {

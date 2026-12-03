@@ -1,7 +1,6 @@
 package tanager.event;
 
 import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
 
@@ -21,6 +20,7 @@ import tanager.event.dto.EventFilter;
 import tanager.event.dto.EventSummaryResponse;
 import tanager.event.dto.MapMarkerResponse;
 import tanager.shared.security.UserPrincipal;
+import tanager.shared.time.TimeProperties;
 import tanager.shared.web.PageRequests;
 import tanager.shared.web.PageResponse;
 
@@ -34,11 +34,12 @@ public class EventController {
     private static final int MAX_PAGE_SIZE = 48;
 
     private final EventService eventService;
+    private final TimeProperties timeProperties;
 
     @GetMapping
     public PageResponse<EventSummaryResponse> list(
             @RequestParam(required = false) String q,
-            @RequestParam(required = false) String category,
+            @RequestParam(required = false) List<String> category,
             @RequestParam(required = false) List<String> tag,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
@@ -58,7 +59,7 @@ public class EventController {
     @GetMapping("/map")
     public List<MapMarkerResponse> map(
             @RequestParam(required = false) String q,
-            @RequestParam(required = false) String category,
+            @RequestParam(required = false) List<String> category,
             @RequestParam(required = false) List<String> tag,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
@@ -83,14 +84,19 @@ public class EventController {
     }
 
     private EventFilter filter(
-            String q, String category, List<String> tag, LocalDate from, LocalDate to, String neighborhood) {
+            String q,
+            List<String> categories,
+            List<String> tag,
+            LocalDate from,
+            LocalDate to,
+            String neighborhood) {
 
         return new EventFilter(
                 q,
-                category,
+                categories,
                 tag,
-                from == null ? null : from.atStartOfDay(ZoneOffset.UTC).toInstant(),
-                to == null ? null : to.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant(),
+                from == null ? null : from.atStartOfDay(timeProperties.getZone()).toInstant(),
+                to == null ? null : to.plusDays(1).atStartOfDay(timeProperties.getZone()).toInstant(),
                 neighborhood,
                 null);
     }

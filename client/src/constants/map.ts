@@ -10,7 +10,6 @@ export const eventMarkerIcon = new Icon({
   popupAnchor: [0, -32],
 })
 
-/** Returns valid [lat, lng] or falls back to Caraguatatuba center when coords are missing. */
 export function safeLatLng(
   lat: number | undefined,
   lng: number | undefined

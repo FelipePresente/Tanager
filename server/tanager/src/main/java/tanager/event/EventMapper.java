@@ -25,12 +25,17 @@ public final class EventMapper {
                 event.getEndsAt(),
                 event.getVenue().getName(),
                 event.getVenue().getNeighborhood(),
+                event.getVenue().getLatitude(),
+                event.getVenue().getLongitude(),
                 event.getPriceType(),
                 event.getPriceLabel(),
                 event.getCoverImageUrl(),
                 tagsOf(event),
                 event.getStatus(),
-                event.getConfirmedCount());
+                event.getRejectionReason(),
+                event.getConfirmedCount(),
+                event.getViewsCount(),
+                event.getCreatedById() == null ? null : event.getCreatedById().toString());
     }
 
     public static EventDetailResponse toDetail(Event event) {
@@ -60,7 +65,7 @@ public final class EventMapper {
                 event.getPublishedAt(),
                 event.getConfirmedCount(),
                 event.getViewsCount(),
-                event.getCreatedById().toString(),
+                event.getCreatedById() == null ? null : event.getCreatedById().toString(),
                 event.getCreatedAt());
     }
 
@@ -70,10 +75,16 @@ public final class EventMapper {
                 event.getSlug(),
                 event.getTitle(),
                 event.getCategory().getSlug(),
+                event.getCategory().getName(),
                 event.getVenue().getLatitude(),
                 event.getVenue().getLongitude(),
+                event.getVenue().getName(),
+                event.getVenue().getNeighborhood(),
                 event.getStartsAt(),
-                event.getPriceLabel());
+                event.getEndsAt(),
+                event.getPriceLabel(),
+                event.getCoverImageUrl(),
+                tagsOf(event));
     }
 
     private static List<AccessibilityTagResponse> tagsOf(Event event) {

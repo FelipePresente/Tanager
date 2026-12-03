@@ -23,6 +23,7 @@ import tanager.interaction.RatingService;
 import tanager.interaction.ViewService;
 import tanager.interaction.ViewSource;
 import tanager.shared.security.UserPrincipal;
+import tanager.shared.time.TimeProperties;
 import tanager.user.UserDirectory;
 
 @Service
@@ -39,6 +40,7 @@ public class AnalyticsService {
     private final RatingService ratingService;
     private final AttendanceService attendanceService;
     private final UserDirectory userDirectory;
+    private final TimeProperties timeProperties;
 
     public PromoterSummaryResponse summary(UserPrincipal owner) {
         EventService.OwnerTotals totals = eventService.ownerTotals(owner.id());
@@ -101,7 +103,7 @@ public class AnalyticsService {
                 continue;
             }
 
-            counts[bucketOf(Period.between(birthDate, LocalDate.now()).getYears())]++;
+            counts[bucketOf(Period.between(birthDate, LocalDate.now(timeProperties.getZone())).getYears())]++;
         }
 
         List<AgeBucketResponse> buckets = new ArrayList<>();

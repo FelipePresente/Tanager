@@ -53,8 +53,7 @@ public class NewsService {
 
     @Transactional
     public ArticleResponse update(UUID id, ArticleRequest request) {
-        Article article = articleRepository.findById(id)
-                .orElseThrow(() -> ApiException.notFound("Matéria não encontrada."));
+        Article article = require(id);
 
         apply(article, request);
 
@@ -71,6 +70,15 @@ public class NewsService {
 
     public PageResponse<ArticleResponse> adminList(ArticleStatus status, Pageable pageable) {
         return PageResponse.from(articleRepository.findByStatus(status, pageable), ArticleResponse::summary);
+    }
+
+    public ArticleResponse adminDetail(UUID id) {
+        return ArticleResponse.from(require(id));
+    }
+
+    private Article require(UUID id) {
+        return articleRepository.findById(id)
+                .orElseThrow(() -> ApiException.notFound("Matéria não encontrada."));
     }
 
     private void apply(Article article, ArticleRequest request) {

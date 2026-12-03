@@ -55,10 +55,11 @@ public class UserController {
 
     @PatchMapping("/admin/users/{id}/status")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<UserResponse> changeStatus(
-            @PathVariable UUID id,
-            @Valid @RequestBody ChangeUserStatusRequest request) {
+ public ResponseEntity<UserResponse> changeStatus(
+ @AuthenticationPrincipal UserPrincipal principal,
+ @PathVariable UUID id,
+ @Valid @RequestBody ChangeUserStatusRequest request) {
 
-        return ResponseEntity.ok(userService.changeStatus(id, request.status()));
+ return ResponseEntity.ok(userService.changeStatus(principal, id, request.status()));
     }
 }

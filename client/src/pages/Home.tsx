@@ -23,7 +23,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { accessTags } from '../data/mockData'
+import { todayInZone } from '../api/client'
 import { useTanager } from '../hooks/useTanager'
 import type { AccessTag, EventCategory } from '../types'
 import { EventCard, PageTitle, SectionHeading } from '../components/UI'
@@ -32,7 +32,7 @@ const keyFor = (date: Date) => format(date, 'yyyy-MM-dd')
 const weekDays = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']
 
 export default function Home() {
-  const { events, eventCategories, attendanceIds, toggleAttendance } = useTanager()
+  const { events, eventCategories, accessTags, attendanceIds, toggleAttendance } = useTanager()
   const [month, setMonth] = useState(startOfMonth(new Date()))
   const [selectedDate, setSelectedDate] = useState(new Date())
   const [selectedCategories, setSelectedCategories] = useState<EventCategory[]>([])
@@ -41,7 +41,7 @@ export default function Home() {
 
   const filteredEvents = useMemo(() => {
     return events
-      .filter((event) => event.status === 'approved' && event.date >= keyFor(new Date()))
+      .filter((event) => event.status === 'approved' && event.date >= todayInZone())
       .filter(
         (event) => !selectedCategories.length || selectedCategories.includes(event.category)
       )

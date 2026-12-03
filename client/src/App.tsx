@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Link, Navigate, Route, Routes } from 'react-router-dom'
 import { AppLayout } from './components/AppLayout'
 import { useTanager } from './hooks/useTanager'
 import AdminPage from './pages/AdminPage'
@@ -18,9 +18,13 @@ interface GuardProps {
 }
 
 function Guard({ role, children }: GuardProps) {
-  const { user } = useTanager()
+  const { user, loading } = useTanager()
 
-  if (!user) {
+  if (loading) {
+ return <div className="panel page-wrap">Carregando sua sessão…</div>
+ }
+
+ if (!user) {
     return <Navigate to="/entrar" replace />
   }
 
@@ -37,9 +41,9 @@ function NotFound() {
       <span className="empty-icon">404</span>
       <h1>Essa página saiu para passear.</h1>
       <p>Mas ainda há muito para descobrir pela cidade.</p>
-      <a className="button button-primary" href="/">
-        Ir para a agenda
-      </a>
+        <Link className="button button-primary" to="/">
+          Ir para a agenda
+        </Link>
     </section>
   )
 }

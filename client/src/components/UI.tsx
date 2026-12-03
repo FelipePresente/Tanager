@@ -66,6 +66,7 @@ interface EventCardProps {
   attending?: boolean
   onToggleAttendance?: (id: string) => void
   featured?: boolean
+  source?: string
 }
 
 export function EventCard({
@@ -73,13 +74,15 @@ export function EventCard({
   attending = false,
   onToggleAttendance,
   featured = false,
+  source,
 }: EventCardProps) {
   const date = parseISO(event.date)
+  const target = `/eventos/${event.id}${source ? `?origem=${source}` : ''}`
 
   return (
     <article className={`event-card${featured ? ' event-card-featured' : ''}`}>
       <Link
-        to={`/eventos/${event.id}`}
+        to={target}
         className="event-image-link"
         aria-label={`Ver ${event.title}`}
       >
@@ -97,7 +100,7 @@ export function EventCard({
           <span>{event.time}</span>
         </div>
 
-        <Link className="event-card-title" to={`/eventos/${event.id}`}>
+        <Link className="event-card-title" to={target}>
           <h3>{event.title}</h3>
         </Link>
 

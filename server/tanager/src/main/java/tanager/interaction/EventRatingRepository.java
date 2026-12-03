@@ -14,6 +14,8 @@ public interface EventRatingRepository extends JpaRepository<EventRating, UUID> 
 
     List<EventRating> findByEventIdOrderByCreatedAtDesc(UUID eventId);
 
+    List<EventRating> findByUserIdOrderByCreatedAtDesc(UUID userId);
+
     long countByEventId(UUID eventId);
 
     @Query("select coalesce(avg(rating.rating), 0) from EventRating rating where rating.eventId = :eventId")

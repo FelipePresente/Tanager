@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import tanager.event.EventService;
 import tanager.shared.security.UserPrincipal;
+import tanager.shared.time.TimeProperties;
 import tanager.shared.web.ClientIps;
 
 @Service
@@ -23,6 +24,7 @@ public class ViewService {
 
     private final EventViewRepository viewRepository;
     private final EventService eventService;
+    private final TimeProperties timeProperties;
 
     public Map<ViewSource, Long> sourceBreakdown(UUID eventId) {
         return sourceBreakdown(List.of(eventId));
@@ -44,7 +46,7 @@ public class ViewService {
 
     private Map<LocalDate, Long> emptyDays(int days) {
         int window = Math.max(days, 1);
-        LocalDate since = LocalDate.now(ZoneOffset.UTC).minusDays(window - 1L);
+        LocalDate since = LocalDate.now(timeProperties.getZone()).minusDays(window - 1L);
         Map<LocalDate, Long> counts = new LinkedHashMap<>();
 
         for (int index = 0; index < window; index++) {
@@ -75,7 +77,7 @@ public class ViewService {
             return counts;
         }
 
-        LocalDate since = LocalDate.now(ZoneOffset.UTC).minusDays(Math.max(days, 1) - 1L);
+        LocalDate since = LocalDate.now(timeProperties.getZone()).minusDays(Math.max(days, 1) - 1L);
 
         for (Object[] row : viewRepository.countByDaySinceIn(eventIds, since)) {
             counts.put((LocalDate) row[0], ((Number) row[1]).longValue());
@@ -88,7 +90,7 @@ public class ViewService {
     public void track(UUID eventId, UserPrincipal principal, ViewSource source, String clientIp) {
         eventService.requirePublished(eventId);
 
-        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        LocalDate today = LocalDate.now(timeProperties.getZone());
 
         int inserted = viewRepository.insertIfAbsent(
                 UUID.randomUUID().toString(),

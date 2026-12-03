@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import lombok.RequiredArgsConstructor;
-import tanager.event.dto.EventSummaryResponse;
+import tanager.event.dto.EventDetailResponse;
 import tanager.shared.web.PageResponse;
 
 @RestController
@@ -22,7 +22,7 @@ public class AdminEventController {
     private final EventService eventService;
 
     @GetMapping
-    public PageResponse<EventSummaryResponse> list(
+    public PageResponse<EventDetailResponse> list(
             @RequestParam(defaultValue = "PENDING") EventStatus status,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.ASC) Pageable pageable) {
 

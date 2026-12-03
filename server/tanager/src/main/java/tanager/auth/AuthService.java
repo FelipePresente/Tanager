@@ -1,5 +1,7 @@
 package tanager.auth;
 
+import java.time.LocalDate;
+import java.time.Period;
 import java.util.Locale;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -13,6 +15,7 @@ import tanager.shared.error.ApiException;
 import tanager.shared.security.JwtService;
 import tanager.shared.security.Role;
 import tanager.shared.security.UserPrincipal;
+import tanager.shared.time.TimeProperties;
 import tanager.user.User;
 import tanager.user.UserRepository;
 import tanager.user.UserResponse;
@@ -21,60 +24,71 @@ import tanager.user.UserResponse;
 @RequiredArgsConstructor
 public class AuthService {
 
-    private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
-    private final JwtService jwtService;
+ private static final int MINIMUM_PROMOTER_AGE = 18;
 
-    @Transactional
-    public AuthenticatedUser register(RegisterRequest request) {
-        String email = normalize(request.email());
+ private final UserRepository userRepository;
+ private final PasswordEncoder passwordEncoder;
+ private final JwtService jwtService;
+ private final TimeProperties timeProperties;
 
-        if (userRepository.existsByEmail(email)) {
-            throw ApiException.conflict("Já existe uma conta com este e-mail.");
-        }
+ @Transactional
+ public AuthenticatedUser register(RegisterRequest request) {
+ String email = normalize(request.email());
 
-        Role role = request.roleOrDefault();
+ if (userRepository.existsByEmail(email)) {
+ throw ApiException.conflict("Já existe uma conta com este e-mail.");
+ }
 
-        if (role == Role.ADMIN) {
-            throw ApiException.badRequest("Perfil administrativo não pode ser autoatribuído.");
-        }
+ Role role = request.roleOrDefault();
 
-        User user = new User(email, request.name().trim(), passwordEncoder.encode(request.password()), role);
-        user.setBirthDate(request.birthDate());
+ if (role == Role.ADMIN) {
+ throw ApiException.badRequest("Perfil administrativo não pode ser autoatribuído.");
+ }
 
-        return authenticated(userRepository.save(user));
-    }
+ if (role == Role.PROMOTER && ageOf(request.birthDate()) < MINIMUM_PROMOTER_AGE) {
+ throw ApiException.badRequest("Promotores de eventos precisam ter 18 anos ou mais.");
+ }
 
-    @Transactional(readOnly = true)
-    public AuthenticatedUser login(LoginRequest request) {
-        User user = userRepository.findByEmail(normalize(request.email()))
-                .orElseThrow(() -> ApiException.unauthorized("E-mail ou senha incorretos."));
+ User user = new User(email, request.name().trim(), passwordEncoder.encode(request.password()), role);
+ user.setBirthDate(request.birthDate());
 
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            throw ApiException.unauthorized("E-mail ou senha incorretos.");
-        }
+ return authenticated(userRepository.save(user));
+ }
 
-        if (!user.isActive()) {
-            throw ApiException.forbidden("Esta conta está suspensa. Fale com a equipe Tanager.");
-        }
+ @Transactional(readOnly = true)
+ public AuthenticatedUser login(LoginRequest request) {
+ User user = userRepository.findByEmail(normalize(request.email()))
+ .orElseThrow(() -> ApiException.unauthorized("E-mail ou senha incorretos."));
 
-        return authenticated(user);
-    }
+ if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+ throw ApiException.unauthorized("E-mail ou senha incorretos.");
+ }
 
-    private AuthenticatedUser authenticated(User user) {
-        UserPrincipal principal = principal(user);
+ if (!user.isActive()) {
+ throw ApiException.forbidden("Esta conta está suspensa. Fale com a equipe Tanager.");
+ }
 
-        return new AuthenticatedUser(jwtService.issue(principal), UserResponse.from(user));
-    }
+ return authenticated(user);
+ }
 
-    private UserPrincipal principal(User user) {
-        return new UserPrincipal(user.getId(), user.getEmail(), user.getName(), user.getRole());
-    }
+ private int ageOf(LocalDate birthDate) {
+ return Period.between(birthDate, LocalDate.now(timeProperties.getZone())).getYears();
+ }
 
-    private String normalize(String email) {
-        return email.trim().toLowerCase(Locale.ROOT);
-    }
+ private AuthenticatedUser authenticated(User user) {
+ UserPrincipal principal = principal(user);
 
-    public record AuthenticatedUser(String token, UserResponse user) {
-    }
+ return new AuthenticatedUser(jwtService.issue(principal), UserResponse.from(user));
+ }
+
+ private UserPrincipal principal(User user) {
+ return new UserPrincipal(user.getId(), user.getEmail(), user.getName(), user.getRole());
+ }
+
+ private String normalize(String email) {
+ return email.trim().toLowerCase(Locale.ROOT);
+ }
+
+ public record AuthenticatedUser(String token, UserResponse user) {
+ }
 }

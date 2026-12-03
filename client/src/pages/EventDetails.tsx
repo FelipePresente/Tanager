@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useParams, Link, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -12,6 +12,7 @@ import {
   Sparkles,
   Ticket,
   Users,
+  X,
 } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
@@ -35,22 +36,24 @@ function sourceFrom(params: URLSearchParams): ViewSource {
     return 'SEARCH'
   }
 
-  if (
-    origin === 'redes' ||
-    ['instagram', 'facebook', 'whatsapp', 'tiktok', 'x', 'twitter'].includes(utm ?? '')
-  ) {
-    return 'SOCIAL'
-  }
-
-  if (origin === 'compartilhado' || utm === 'compartilhado') {
-    return 'SHARED_LINK'
-  }
-
   return 'DIRECT'
 }
 
-export default function EventDetails() {
-  const { id = '' } = useParams()
+export interface ModerationSlot {
+  busy: boolean
+  onApprove: (id: string) => void
+  onReject: (id: string) => void
+  onBack: () => void
+}
+
+interface EventDetailsProps {
+  id?: string
+  moderation?: ModerationSlot
+}
+
+export default function EventDetails({ id: idProp, moderation }: EventDetailsProps = {}) {
+  const params = useParams()
+  const id = idProp ?? params.id ?? ''
   const [searchParams] = useSearchParams()
   const source = sourceFrom(searchParams)
   const { events, attendanceIds, toggleAttendance } = useTanager()
@@ -123,9 +126,7 @@ export default function EventDetails() {
 
   const handleShare = async () => {
     try {
-      const shareUrl = new URL(window.location.href)
-    shareUrl.searchParams.set('origem', 'compartilhado')
-    await navigator.clipboard.writeText(shareUrl.toString())
+      await navigator.clipboard.writeText(window.location.href)
     } catch {
          } finally {
       setCopied(true)
@@ -133,18 +134,41 @@ export default function EventDetails() {
     }
   }
 
-  return (
+  const renderBody = (moderationActions?: ReactNode) => (
     <>
-      <Link className="back-link" to="/">
-        <ArrowLeft size={16} /> Voltar para a agenda
+      <Link
+        className="back-link"
+        to={moderation ? '/admin' : '/'}
+        onClick={moderation ? moderation.onBack : undefined}
+      >
+        <ArrowLeft size={16} /> {moderation ? 'Voltar para a curadoria' : 'Voltar para a agenda'}
       </Link>
 
-      {event.status === 'pending' && (
-        <div className="pending-notice">
-          <Clock3 size={17} /> Este evento está aguardando aprovação da equipe Tanager. Só ficará
-          público quando for validado.
+      {moderationActions ? (
+        <div className="pending-notice moderation-notice">
+          <Clock3 size={17} /> Enviado por {event.organizer} para análise. Revise as informações
+          abaixo antes de decidir.
+          {event.rejectionReason && <span> Motivo da recusa anterior: {event.rejectionReason}</span>}
         </div>
+      ) : (
+        <>
+          {event.status === 'pending' && (
+            <div className="pending-notice">
+              <Clock3 size={17} /> Este evento está aguardando aprovação da equipe Tanager. Só ficará
+              público quando for validado.
+            </div>
+          )}
+
+          {event.status === 'rejected' && (
+            <div className="pending-notice rejection-notice">
+              <X size={17} /> Este evento foi recusado pela equipe Tanager.
+              {event.rejectionReason && <span> Motivo: {event.rejectionReason}</span>}
+            </div>
+          )}
+        </>
       )}
+
+      {moderationActions && <section className="detail-section">{moderationActions}</section>}
 
       <div className="event-detail-hero">
         <img src={event.image} alt="" />
@@ -308,28 +332,36 @@ export default function EventDetails() {
 
         <aside className="detail-side">
           <div className="detail-ticket panel">
-            <span className="eyebrow">Garanta seu lugar</span>
+            <span className="eyebrow">{moderation ? 'Prévia do evento' : 'Garanta seu lugar'}</span>
             <h2>{event.price}</h2>
             <AttendeeCount count={event.confirmations} />
 
-            <button
-              className={`button ${attending ? 'button-confirmed' : 'button-primary'} attend-large`}
-              onClick={() => toggleAttendance(event.id)}
-            >
-              {attending ? (
-                <>
-                  <Check size={17} /> Presença confirmada
-                </>
-              ) : (
-                <>
-                  <Sparkles size={17} /> Eu vou!
-                </>
-              )}
-            </button>
+            {moderation ? (
+              <p className="ticket-note">
+                <Users size={14} /> Confirmações registradas até agora.
+              </p>
+            ) : (
+              <>
+              <button
+                className={`button ${attending ? 'button-confirmed' : 'button-primary'} attend-large`}
+                onClick={() => toggleAttendance(event.id)}
+              >
+                {attending ? (
+                  <>
+                    <Check size={17} /> Presença confirmada
+                  </>
+                ) : (
+                  <>
+                    <Sparkles size={17} /> Eu vou!
+                  </>
+                )}
+              </button>
 
-            <p className="ticket-note">
-              <Users size={14} /> Sua presença ajuda o evento a crescer.
-            </p>
+              <p className="ticket-note">
+                <Users size={14} /> Sua presença ajuda o evento a crescer.
+              </p>
+              </>
+            )}
 
             <div className="ticket-divider" />
 
@@ -372,6 +404,42 @@ export default function EventDetails() {
           </div>
         </section>
       )}
+    </>
+  )
+
+  if (moderation) {
+    return renderBody(
+      <div className="moderation-review">
+        <div className="moderation-review-copy">
+          <h2>Decisão da curadoria</h2>
+          <p>Revise os detalhes do evento e escolha o que acontece com ele.</p>
+        </div>
+
+        <div className="moderation-actions">
+          <button
+            type="button"
+            className="button button-reject"
+            disabled={moderation.busy}
+            onClick={() => moderation.onReject(event.id)}
+          >
+            <X size={16} /> Recusar
+          </button>
+          <button
+            type="button"
+            className="button button-approve"
+            disabled={moderation.busy}
+            onClick={() => moderation.onApprove(event.id)}
+          >
+            <Check size={16} /> Aprovar e publicar
+          </button>
+        </div>
+      </div>,
+    )
+  }
+
+  return (
+    <>
+      {renderBody(undefined)}
     </>
   )
 }

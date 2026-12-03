@@ -86,7 +86,7 @@ export interface MediaResponse {
   sizeBytes: number
 }
 
-export type ViewSource = 'DIRECT' | 'SEARCH' | 'MAP' | 'SOCIAL' | 'SHARED_LINK'
+export type ViewSource = 'DIRECT' | 'SEARCH' | 'MAP'
 
 export interface Partner {
   name: string
@@ -442,6 +442,7 @@ export const api = {
     name: string
     email: string
     password: string
+    birthDate: string
     role: 'CONSUMER' | 'PROMOTER'
   }) =>
     request<{ user: BackendUser }>('/auth/register', {
@@ -451,6 +452,8 @@ export const api = {
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
   updateProfile: (input: { name: string }) =>
     request<BackendUser>('/me', { method: 'PUT', body: JSON.stringify(input) }),
+  changePassword: (input: { currentPassword: string; newPassword: string }) =>
+    request<void>('/me/password', { method: 'PUT', body: JSON.stringify(input) }),
 
   events: (query: EventQuery = {}) =>
     request<PageResponse<EventSummary>>(`/events${eventParams(query)}`),

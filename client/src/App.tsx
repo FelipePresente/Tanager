@@ -76,7 +76,15 @@ export default function App() {
           }
         />
         <Route
-          path="promotor/eventos/:id"
+          path="promotor/eventos/:id/editar"
+ element={
+ <Guard role="promoter">
+ <NewEventPage />
+ </Guard>
+ }
+ />
+ <Route
+ path="promotor/eventos/:id"
           element={
             <Guard role="promoter">
               <PromoterPages analyticsOnly />

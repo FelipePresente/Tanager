@@ -107,13 +107,9 @@ export default function MyEvents() {
                 </div>
               </div>
 
-              <button
-                className="memory-save"
-                onClick={() => toggleAttendance(event.id)}
-                title="Remover do diário"
-              >
-                <Heart size={18} fill="currentColor" />
-              </button>
+              <span className="memory-save memory-badge" title="Lembrança do seu diário">
+ <Heart size={18} fill="currentColor" />
+ </span>
             </article>
           ))}
         </div>

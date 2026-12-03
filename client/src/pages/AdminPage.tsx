@@ -3,6 +3,7 @@ import {
   Check,
   CheckCircle2,
   Clock3,
+  Eye,
   FolderKanban,
   Plus,
   ShieldCheck,
@@ -13,6 +14,7 @@ import {
 import { format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { api, ApiError, toEventItem, type BackendUser, type EventDetail } from '../api/client'
+import EventDetails from './EventDetails'
 import { useTanager } from '../hooks/useTanager'
 import type { EventItem } from '../types'
 import { AccessPills, EmptyState, PageTitle } from '../components/UI'
@@ -71,10 +73,10 @@ export default function AdminPage() {
   const [users, setUsers] = useState<BackendUser[]>([])
   const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-  const [rejecting, setRejecting] = useState<EventItem | null>(null)
+    const [rejecting, setRejecting] = useState<EventItem | null>(null)
   const [rejectionReason, setRejectionReason] = useState('')
   const [rejectError, setRejectError] = useState('')
+  const [reviewing, setReviewing] = useState<EventItem | null>(null)
 
   useEffect(() => {
     if (!rejecting) {
@@ -126,24 +128,33 @@ export default function AdminPage() {
 
 
 
-  const runAction = async (id: string, action: () => Promise<unknown>, message: string) => {
+  const runAction = async (id: string, action: () => Promise<unknown>) => {
     setBusyId(id)
     setError('')
-    setNotice('')
 
     try {
       await action()
-      setNotice(message)
       await Promise.all([loadPending(), loadUsers(), refresh()])
+      return true
     } catch (cause) {
       setError(errorMessage(cause))
+      return false
     } finally {
       setBusyId('')
     }
   }
 
-  const approve = (event: EventItem) => {
-    void runAction(event.id, () => api.approve(event.id), 'Publicado: ' + event.title)
+  const approve = async (event: EventItem) => {
+    const approved = await runAction(event.id, () => api.approve(event.id))
+
+    if (approved) {
+      setReviewing(null)
+    }
+  }
+
+  const openReview = (event: EventItem) => {
+    setError('')
+    setReviewing(event)
   }
 
   const reject = async () => {
@@ -163,12 +174,10 @@ export default function AdminPage() {
     setBusyId(target.id)
     setRejectError('')
     setError('')
-    setNotice('')
-
     try {
       await api.reject(target.id, reason)
-      setNotice('Enviado de volta ao promotor: ' + target.title)
       setRejecting(null)
+      setReviewing(null)
       setRejectionReason('')
       await Promise.all([loadPending(), loadUsers(), refresh()])
     } catch (cause) {
@@ -181,18 +190,12 @@ export default function AdminPage() {
   const toggleAccount = (user: BackendUser) => {
     const nextStatus = user.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE'
 
-    void runAction(
-      user.id,
-      async () => {
-        const updated = await api.changeUserStatus(user.id, nextStatus)
-        setUsers((current) =>
-          current.map((item) => (item.id === updated.id ? updated : item)),
-        )
-      },
-      nextStatus === 'ACTIVE'
-        ? 'Conta reativada: ' + user.name
-        : 'Conta suspensa: ' + user.name,
-    )
+    void runAction(user.id, async () => {
+      const updated = await api.changeUserStatus(user.id, nextStatus)
+      setUsers((current) =>
+        current.map((item) => (item.id === updated.id ? updated : item)),
+      )
+    })
   }
 
   const addCategoryFromForm = async (event: FormEvent) => {
@@ -204,12 +207,9 @@ export default function AdminPage() {
     }
 
     setError('')
-    setNotice('')
-
     try {
       await addCategory(name)
       setNewCategory('')
-      setNotice('Categoria adicionada: ' + name)
     } catch (cause) {
       setError(errorMessage(cause))
     }
@@ -217,14 +217,104 @@ export default function AdminPage() {
 
   const deleteCategory = async (name: string) => {
     setError('')
-    setNotice('')
-
     try {
       await removeCategory(name)
-      setNotice('Categoria removida: ' + name)
     } catch (cause) {
       setError(errorMessage(cause))
     }
+  }
+
+  const renderRejectModal = () => (
+    rejecting && (
+      <div
+        className="modal-backdrop"
+        role="presentation"
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) {
+            setRejecting(null)
+          }
+        }}
+      >
+        <section
+          className="reject-modal panel"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reject-title"
+        >
+          <button
+            type="button"
+            className="icon-button modal-close"
+            aria-label="Fechar"
+            onClick={() => setRejecting(null)}
+          >
+            <X size={16} />
+          </button>
+
+          <span className="eyebrow">Curadoria Tanager</span>
+          <h2 id="reject-title">Recusar evento</h2>
+          <p>
+            Explique o que precisa ser ajustado. O promotor de {rejecting.title} recebe esse
+            motivo e pode editar o evento para reenviar.
+          </p>
+
+          <label className="reject-reason-field">
+            Motivo da recusa
+            <textarea
+              value={rejectionReason}
+              onChange={(event) => setRejectionReason(event.target.value)}
+              rows={4}
+              placeholder="Ex.: a data informada não confere com o cartaz divulgado."
+            />
+          </label>
+
+          {rejectError && <p className="form-error">{rejectError}</p>}
+
+          <div className="moderation-actions">
+            <button
+              type="button"
+              className="button button-outline"
+              disabled={busyId === rejecting.id}
+              onClick={() => setRejecting(null)}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              className="button button-reject"
+              disabled={busyId === rejecting.id}
+              onClick={() => void reject()}
+            >
+              <X size={16} /> Confirmar recusa
+            </button>
+          </div>
+        </section>
+      </div>
+    )
+  )
+
+  if (reviewing) {
+    const current = pending.find((item) => item.id === reviewing.id) ?? reviewing
+
+    return (
+      <>
+        <EventDetails
+          id={current.id}
+          key={current.id}
+          moderation={{
+            busy: busyId === current.id,
+            onBack: () => setReviewing(null),
+            onApprove: () => void approve(current),
+            onReject: () => {
+              setError('')
+              setRejectError('')
+              setRejectionReason('')
+              setRejecting(current)
+            },
+          }}
+        />
+        {renderRejectModal()}
+      </>
+    )
   }
 
   return (
@@ -249,19 +339,18 @@ export default function AdminPage() {
         </span>
       </div>
 
-      {(error || notice) && (
+      {error && (
         <div
           className={'admin-feedback' + (error ? ' admin-feedback-error' : '')}
           role="status"
         >
-          <span>{error || notice}</span>
+          <span>{error}</span>
           <button
             type="button"
             className="icon-button"
             aria-label="Fechar aviso"
             onClick={() => {
               setError('')
-              setNotice('')
             }}
           >
             <X size={15} />
@@ -332,6 +421,13 @@ export default function AdminPage() {
                     <AccessPills tags={event.tags} limit={5} />
 
                                 <div className="moderation-actions">
+                      <button
+                        className="button button-outline"
+                        disabled={busyId === event.id}
+                        onClick={() => openReview(event)}
+                      >
+                        <Eye size={16} /> Ver detalhes
+                      </button>
                       <button
                         className="button button-reject"
                         disabled={busyId === event.id}
@@ -463,73 +559,8 @@ export default function AdminPage() {
           </div>
         </section>
       )}
-      {rejecting && (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              setRejecting(null)
-            }
-          }}
-        >
-          <section
-            className="reject-modal panel"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="reject-title"
-          >
-            <button
-              type="button"
-              className="icon-button modal-close"
-              aria-label="Fechar"
-              onClick={() => setRejecting(null)}
-            >
-              <X size={16} />
-            </button>
 
-            <span className="eyebrow">Análise de evento</span>
-            <h2 id="reject-title">Recusar “{rejecting.title}”</h2>
-            <p>Explique ao promotor o que precisa ser ajustado antes de enviar novamente.</p>
-
-            <label className="reject-reason-field">
-              Motivo da recusa
-              <textarea
-                autoFocus
-                required
-                minLength={3}
-                maxLength={500}
-                rows={4}
-                value={rejectionReason}
-                onChange={(event) => setRejectionReason(event.target.value)}
-                placeholder="Ex.: informe um endereço completo e uma imagem de capa válida."
-              />
-            </label>
-
-            {rejectError && <p className="form-error">{rejectError}</p>}
-
-            <div className="moderation-actions">
-              <button
-                type="button"
-                className="button button-outline"
-                onClick={() => setRejecting(null)}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                className="button button-reject"
-                disabled={busyId === rejecting.id}
-                onClick={() => void reject()}
-              >
-                <X size={16} />
-                {busyId === rejecting.id ? 'Enviando…' : 'Recusar evento'}
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
-
+      {renderRejectModal()}
     </>
   )
 }

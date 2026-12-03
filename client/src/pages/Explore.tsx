@@ -104,6 +104,7 @@ export default function Explore() {
                 event={event}
                 attending={attendanceIds.includes(event.id)}
                 onToggleAttendance={toggleAttendance}
+                source={search.trim() ? 'busca' : undefined}
               />
             ))}
           </div>

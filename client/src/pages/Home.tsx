@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   addMonths,
   format,
@@ -58,6 +58,20 @@ export default function Home() {
         return normalizedTarget.includes(normalizedSearch)
       })
   }, [events, selectedCategories, selectedAccess, search])
+
+  useEffect(() => {
+    if (!search.trim() || !filteredEvents.length) {
+      return
+    }
+
+    const firstMatch = filteredEvents
+      .slice()
+      .sort((a, b) => a.date.localeCompare(b.date))[0]
+    const target = new Date(`${firstMatch.date}T12:00:00`)
+
+    setSelectedDate(target)
+    setMonth(startOfMonth(target))
+  }, [search, filteredEvents])
 
   const selectedEvents = filteredEvents.filter((event) => event.date === keyFor(selectedDate))
 
@@ -281,7 +295,7 @@ export default function Home() {
                 {selectedEvents.map((event) => (
                   <Link
                     key={event.id}
-                    to={`/eventos/${event.id}`}
+                    to={`/eventos/${event.id}${search.trim() ? '?origem=busca' : ''}`}
                     className="day-event-item"
                   >
                     <img src={event.image} alt="" />
@@ -338,6 +352,7 @@ export default function Home() {
               event={event}
               attending={attendanceIds.includes(event.id)}
               onToggleAttendance={toggleAttendance}
+              source={search.trim() ? 'busca' : undefined}
             />
           ))}
         </div>

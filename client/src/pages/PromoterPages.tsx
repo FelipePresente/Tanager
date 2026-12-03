@@ -16,10 +16,19 @@ import {
   ShieldCheck,
   Star,
   Users,
+  X,
 } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
-import { api, ApiError, mediaUrl, todayInZone, type CreateEventInput, type EventAnalytics } from '../api/client'
+import {
+ api,
+ ApiError,
+ localMoment,
+ mediaUrl,
+ todayInZone,
+ type CreateEventInput,
+ type EventAnalytics,
+} from '../api/client'
 import { useTanager } from '../hooks/useTanager'
 import type { AccessTag, EventItem } from '../types'
 import { EmptyState, PageTitle } from '../components/UI'
@@ -62,7 +71,7 @@ export default function PromoterPages({ analyticsOnly = false }: PromoterPagesPr
     .filter(
       (event) =>
         (user?.role === 'admin' || event.createdById === user?.id) &&
-        (event.status === 'approved' || event.status === 'pending'),
+        ['approved', 'pending', 'rejected'].includes(event.status),
     )
     .sort((a, b) => a.date.localeCompare(b.date))
 
@@ -72,6 +81,9 @@ export default function PromoterPages({ analyticsOnly = false }: PromoterPagesPr
     eventList[0]
 
   const submitted = eventList.filter((event) => event.status === 'pending')
+  const rejected = eventList.filter(
+    (event) => event.status === 'rejected' && event.rejectionReason,
+  )
 
   if (analyticsOnly && !selected) {
     return (
@@ -122,6 +134,28 @@ export default function PromoterPages({ analyticsOnly = false }: PromoterPagesPr
         </div>
         <ShieldCheck size={18} className="promoter-shield" />
       </div>
+
+      {rejected.length > 0 && (
+        <section className="promoter-rejections panel" aria-live="polite">
+          <span className="promoter-rejections-icon">
+            <X size={18} />
+          </span>
+          <div>
+            <strong>
+              {rejected.length === 1
+                ? 'Um evento precisa de ajustes'
+                : `${rejected.length} eventos precisam de ajustes`}
+            </strong>
+            {rejected.map((event) => (
+              <p key={event.id}>
+                <Link to={`/promotor/eventos/${event.id}/editar`}>{event.title}</Link> foi recusado:
+                {' '}
+                {event.rejectionReason}
+              </p>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="metric-grid promoter-metrics">
         <Metric
@@ -238,12 +272,21 @@ function PromoterEventRow({ event }: { event: EventItem }) {
             <>
               <CheckCircle2 size={13} /> Publicado
             </>
+          ) : event.status === 'rejected' ? (
+            <>
+              <X size={13} /> Recusado
+            </>
           ) : (
             <>
               <Clock3 size={13} /> Em análise
             </>
           )}
         </span>
+        {event.status === 'rejected' && event.rejectionReason && (
+          <p className="promoter-rejection-reason">
+            Motivo da recusa: {event.rejectionReason}
+          </p>
+        )}
       </div>
 
       <div className="promoter-row-stats">
@@ -257,6 +300,11 @@ function PromoterEventRow({ event }: { event: EventItem }) {
         </span>
       </div>
 
+      {event.status === 'rejected' && (
+      <Link className="promoter-edit-link" to={`/promotor/eventos/${event.id}/editar`}>
+      Editar e reenviar
+      </Link>
+      )}
       <Link
         className="icon-button promoter-row-link"
         to={`/promotor/eventos/${event.id}`}
@@ -341,8 +389,6 @@ function AnalyticsPage({ event, events }: AnalyticsPageProps) {
       DIRECT: 'Acesso direto',
       SEARCH: 'Busca',
       MAP: 'Mapa',
-      SOCIAL: 'Redes sociais',
-      SHARED_LINK: 'Compartilhamentos',
     }
 
     return labels[source] ?? source
@@ -502,9 +548,11 @@ function AnalyticsPage({ event, events }: AnalyticsPageProps) {
 type PriceType = 'FREE' | 'PAID' | 'DONATION'
 
 export function NewEventPage() {
-  const { saveEvent, user, categoryOptions, tagOptions } = useTanager()
+  const { saveEvent, updateEvent, user, categoryOptions, tagOptions } = useTanager()
   const navigate = useNavigate()
-  const [title, setTitle] = useState('')
+  const { id: editingId } = useParams()
+ const isEditing = Boolean(editingId)
+ const [title, setTitle] = useState('')
   const [category, setCategory] = useState('')
   const [date, setDate] = useState('')
   const [time, setTime] = useState('18:00')
@@ -527,6 +575,9 @@ export function NewEventPage() {
  const [geocoding, setGeocoding] = useState(false)
  const [geocodeStatus, setGeocodeStatus] = useState('')
  const [geocodeError, setGeocodeError] = useState('')
+ const [loadingEvent, setLoadingEvent] = useState(isEditing)
+ const [loadError, setLoadError] = useState('')
+ const [rejectionReason, setRejectionReason] = useState('')
  const geocodeSequence = useRef(0)
  const geocodeTimer = useRef<number | null>(null)
 
@@ -535,6 +586,67 @@ export function NewEventPage() {
       setCategory(categoryOptions[0].name)
     }
   }, [category, categoryOptions])
+
+ useEffect(() => {
+ if (!editingId) {
+ return
+ }
+
+ let active = true
+
+ setLoadingEvent(true)
+ setLoadError('')
+ setRejectionReason('')
+
+ api.event(editingId)
+ .then((detail) => {
+ if (!active) {
+ return
+ }
+
+ if (detail.status !== 'REJECTED') {
+ setLoadError('Apenas eventos recusados podem ser editados e reenviados.')
+ return
+ }
+
+ const start = localMoment(detail.startsAt)
+ const end = localMoment(detail.endsAt)
+
+ setTitle(detail.title)
+ setCategory(detail.categoryName)
+ setDate(start.date)
+ setTime(start.time)
+ setEndTime(end.time)
+ setVenue(detail.venueName)
+ setAddress(detail.address)
+ setNeighborhood(detail.neighborhood)
+ setDescription(detail.description)
+ setPriceType(detail.priceType)
+ setAmount(detail.priceCents ? (detail.priceCents / 100).toFixed(2).replace('.', ',') : '')
+ setImage(detail.coverImageUrl ?? '')
+ setTags(detail.accessibilityTags.map((tag) => tag.label as AccessTag))
+ setPartners(detail.partners.map((partner) => partner.name).join(', '))
+ setLatitude(detail.latitude)
+ setLongitude(detail.longitude)
+ setRejectionReason(detail.rejectionReason ?? '')
+ })
+ .catch((cause: unknown) => {
+ if (active) {
+ setLoadError(
+ cause instanceof Error ? cause.message : 'Não foi possível carregar o evento.',
+ )
+ }
+ })
+ .finally(() => {
+ if (active) {
+ setLoadingEvent(false)
+ }
+ })
+
+ return () => {
+ active = false
+ }
+ }, [editingId])
 
   useEffect(() => () => {
  if (geocodeTimer.current !== null) {
@@ -728,14 +840,51 @@ export function NewEventPage() {
     setSubmitting(true)
 
     try {
-      await saveEvent(payload)
+      if (editingId) {
+ await updateEvent(editingId, payload)
+ } else {
+ await saveEvent(payload)
+ }
       navigate('/promotor')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Não foi possível enviar o evento.')
     } finally {
       setSubmitting(false)
-    }
-  }
+ }
+ }
+
+ if (loadingEvent) {
+ return (
+ <>
+ <Link to="/promotor" className="back-link">
+ <ArrowLeft size={16} /> Voltar ao painel
+ </Link>
+ <EmptyState
+ title="Carregando evento…"
+ description="Estamos buscando os dados enviados para você ajustar com calma."
+ />
+ </>
+ )
+ }
+
+ if (loadError) {
+ return (
+ <>
+ <Link to="/promotor" className="back-link">
+ <ArrowLeft size={16} /> Voltar ao painel
+ </Link>
+ <EmptyState
+ title="Não foi possível editar este evento"
+ description={loadError}
+ action={
+ <Link to="/promotor" className="button button-primary">
+ Voltar ao painel
+ </Link>
+ }
+ />
+ </>
+ )
+ }
 
   return (
     <>
@@ -744,12 +893,17 @@ export function NewEventPage() {
       </Link>
 
       <PageTitle
-        eyebrow="Novo evento"
-        title="Conte pra cidade o que vai acontecer."
-        description="Preencha os detalhes. A equipe Tanager revisará as informações antes de publicar."
+        eyebrow={isEditing ? 'Editar evento' : 'Novo evento'}
+        title={isEditing ? 'Ajuste seu evento e reenvie para análise.' : 'Conte pra cidade o que vai acontecer.'}
+        description={isEditing ? 'Corrija os pontos indicados pela moderação. Ao reenviar, o evento volta para a fila de análise.' : 'Preencha os detalhes. A equipe Tanager revisará as informações antes de publicar.'}
       />
 
       <form className="event-form" onSubmit={submit}>
+ {isEditing && rejectionReason && (
+ <p className="form-wide promoter-rejection-reason">
+ Motivo da recusa: {rejectionReason}
+ </p>
+ )}
         <section className="form-section panel">
           <div className="form-section-title">
             <span>01</span>
@@ -1015,7 +1169,14 @@ export function NewEventPage() {
             <ShieldCheck size={16} /> Seu evento será publicado após aprovação administrativa.
           </p>
           <button className="button button-primary" disabled={submitting || geocoding}>
-            {geocoding ? 'Localizando endereço…' : submitting ? 'Enviando…' : 'Enviar para análise'} <ArrowRight size={16} />
+            {geocoding
+ ? 'Localizando endereço…'
+ : submitting
+ ? 'Enviando…'
+ : isEditing
+ ? 'Reenviar para análise'
+ : 'Enviar para análise'}{' '}
+ <ArrowRight size={16} />
           </button>
         </div>
       </form>

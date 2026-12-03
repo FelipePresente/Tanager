@@ -37,6 +37,7 @@ interface TanagerContextValue {
   toggleAttendance: (id: string) => Promise<void>
   rateEvent: (id: string, rating: number) => Promise<void>
   saveEvent: (input: CreateEventInput) => Promise<EventItem>
+ updateEvent: (id: string, input: CreateEventInput) => Promise<EventItem>
   addCategory: (name: string) => Promise<void>
   removeCategory: (name: string) => Promise<void>
   signIn: (email: string, password: string) => Promise<TanagerUser>
@@ -44,10 +45,12 @@ interface TanagerContextValue {
     name: string
     email: string
     password: string
+    birthDate: string
     role: 'consumer' | 'promoter'
   }) => Promise<TanagerUser>
   signOut: () => Promise<void>
   updateProfile: (name: string) => Promise<TanagerUser>
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>
 }
 
 const TanagerContext = createContext<TanagerContextValue | null>(null)
@@ -290,7 +293,19 @@ export function TanagerProvider({ children }: { children: ReactNode }) {
     [],
   )
 
-  const addCategory = useCallback(async (name: string) => {
+  const updateEvent = useCallback(
+ async (id: string, input: CreateEventInput) => {
+ const updated = toEventItem(await api.updateEvent(id, input))
+
+ setEvents((current) => dedupe(current.map((item) => (item.id === id ? updated : item))))
+ setError('')
+
+ return updated
+ },
+ [],
+ )
+
+ const addCategory = useCallback(async (name: string) => {
     await api.createCategory(name)
     await refreshCatalogs()
   }, [refreshCatalogs])
@@ -340,6 +355,7 @@ export function TanagerProvider({ children }: { children: ReactNode }) {
       name: string
       email: string
       password: string
+      birthDate: string
       role: 'consumer' | 'promoter'
     }) => {
       const response = await api.register({
@@ -380,6 +396,10 @@ export function TanagerProvider({ children }: { children: ReactNode }) {
     return updated
   }, [])
 
+  const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
+    await api.changePassword({ currentPassword, newPassword })
+  }, [])
+
   const eventCategories = useMemo(
     () => categoryOptions.map((category) => category.name),
     [categoryOptions],
@@ -408,12 +428,14 @@ export function TanagerProvider({ children }: { children: ReactNode }) {
       toggleAttendance,
       rateEvent,
       saveEvent,
+ updateEvent,
       addCategory,
       removeCategory,
       signIn,
       signUp,
       signOut,
       updateProfile,
+      changePassword,
     }),
     [
       accessTags,
@@ -431,12 +453,14 @@ export function TanagerProvider({ children }: { children: ReactNode }) {
       refreshCatalogs,
       removeCategory,
       saveEvent,
+ updateEvent,
       signIn,
       signOut,
       signUp,
       tagOptions,
       toggleAttendance,
       updateProfile,
+      changePassword,
       user,
     ],
   )

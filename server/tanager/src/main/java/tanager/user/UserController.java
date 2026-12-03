@@ -28,38 +28,48 @@ import tanager.shared.web.PageResponse;
 @RequiredArgsConstructor
 public class UserController {
 
-    private final UserService userService;
+ private final UserService userService;
 
-    @GetMapping("/me")
-    public UserResponse me(@AuthenticationPrincipal UserPrincipal principal) {
-        return userService.profile(principal);
-    }
+ @GetMapping("/me")
+ public UserResponse me(@AuthenticationPrincipal UserPrincipal principal) {
+ return userService.profile(principal);
+ }
 
-    @PutMapping("/me")
-    public UserResponse updateProfile(
-            @AuthenticationPrincipal UserPrincipal principal,
-            @Valid @RequestBody UpdateProfileRequest request) {
+ @PutMapping("/me")
+ public UserResponse updateProfile(
+ @AuthenticationPrincipal UserPrincipal principal,
+ @Valid @RequestBody UpdateProfileRequest request) {
 
-        return userService.updateProfile(principal, request);
-    }
+ return userService.updateProfile(principal, request);
+ }
 
-    @GetMapping("/admin/users")
-    @PreAuthorize("hasRole('ADMIN')")
-    public PageResponse<UserResponse> list(
-            @RequestParam(required = false) Role role,
-            @RequestParam(required = false) UserStatus status,
-            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
+ @PutMapping("/me/password")
+ public ResponseEntity<Void> changePassword(
+ @AuthenticationPrincipal UserPrincipal principal,
+ @Valid @RequestBody ChangePasswordRequest request) {
 
-        return userService.list(role, status, pageable);
-    }
+ userService.changePassword(principal, request);
 
-    @PatchMapping("/admin/users/{id}/status")
-    @PreAuthorize("hasRole('ADMIN')")
+ return ResponseEntity.noContent().build();
+ }
+
+ @GetMapping("/admin/users")
+ @PreAuthorize("hasRole('ADMIN')")
+ public PageResponse<UserResponse> list(
+ @RequestParam(required = false) Role role,
+ @RequestParam(required = false) UserStatus status,
+ @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
+
+ return userService.list(role, status, pageable);
+ }
+
+ @PatchMapping("/admin/users/{id}/status")
+ @PreAuthorize("hasRole('ADMIN')")
  public ResponseEntity<UserResponse> changeStatus(
  @AuthenticationPrincipal UserPrincipal principal,
  @PathVariable UUID id,
  @Valid @RequestBody ChangeUserStatusRequest request) {
 
  return ResponseEntity.ok(userService.changeStatus(principal, id, request.status()));
-    }
+ }
 }

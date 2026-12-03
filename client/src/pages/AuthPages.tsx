@@ -2,15 +2,18 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
-   Check,
+  CalendarDays,
+  Check,
   Eye,
   EyeOff,
   LockKeyhole,
   Mail,
   UserRound,
+  X,
 } from 'lucide-react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { Brand } from '../components/Brand'
+import { todayInZone } from '../api/client'
 import { useTanager } from '../hooks/useTanager'
 import type { UserRole } from '../types'
 
@@ -68,6 +71,24 @@ function roleLabel(role: UserRole) {
   }
 
   return 'Público'
+}
+
+function ageFrom(birthDate: string): number {
+  const born = new Date(`${birthDate}T12:00:00`)
+
+  if (Number.isNaN(born.getTime())) {
+    return 0
+  }
+
+  const today = new Date()
+  let age = today.getFullYear() - born.getFullYear()
+  const month = today.getMonth() - born.getMonth()
+
+  if (month < 0 || (month === 0 && today.getDate() < born.getDate())) {
+    age -= 1
+  }
+
+  return age
 }
 
 export function LoginPage() {
@@ -169,6 +190,7 @@ export function SignupPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
+  const [birthDate, setBirthDate] = useState('')
   const [role, setRole] = useState<'consumer' | 'promoter'>('consumer')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
@@ -190,11 +212,27 @@ export function SignupPage() {
       return
     }
 
+    if (!birthDate) {
+      setError('Informe sua data de nascimento para continuar.')
+      return
+    }
+
+    if (role === 'promoter' && ageFrom(birthDate) < 18) {
+      setError('Promotores de eventos precisam ter 18 anos ou mais.')
+      return
+    }
+
     setError('')
     setSubmitting(true)
 
     try {
-      const next = await signUp({ name: name.trim(), email: email.trim(), password, role })
+      const next = await signUp({
+        name: name.trim(),
+        email: email.trim(),
+        password,
+        birthDate,
+        role,
+      })
       navigate(routeFor(next.role))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Não foi possível criar a conta.')
@@ -233,6 +271,24 @@ export function SignupPage() {
               onChange={(event) => setName(event.target.value)}
             />
           </span>
+        </label>
+
+        <label>
+          Data de nascimento
+          <span className="input-icon">
+            <CalendarDays size={16} />
+            <input
+              required
+              type="date"
+              autoComplete="bday"
+              max={todayInZone()}
+              value={birthDate}
+              onChange={(event) => setBirthDate(event.target.value)}
+            />
+          </span>
+          {role === 'promoter' && (
+            <small>Promotores de eventos precisam ter 18 anos ou mais.</small>
+          )}
         </label>
 
         <label>
@@ -299,26 +355,31 @@ export function SignupPage() {
 }
 
 export function AccountPage() {
-  const { user, loading, updateProfile } = useTanager()
- const [saved, setSaved] = useState(false)
+  const { user, loading, updateProfile, changePassword } = useTanager()
+  const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [passwordOpen, setPasswordOpen] = useState(false)
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [passwordError, setPasswordError] = useState('')
+  const [passwordSaving, setPasswordSaving] = useState(false)
+  const [passwordNotice, setPasswordNotice] = useState('')
 
+  if (loading) {
+    return <p className="page-description">Carregando seu perfil…</p>
+  }
 
-
- if (loading) {
- return <p className="page-description">Carregando seu perfil…</p>
- }
-
- if (!user) {
+  if (!user) {
     return <Navigate to="/entrar" replace />
   }
 
- const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
- event.preventDefault()
- const name = String(new FormData(event.currentTarget).get('name') ?? '').trim()
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const name = String(new FormData(event.currentTarget).get('name') ?? '').trim()
 
- if (name.length < 2) {
+    if (name.length < 2) {
       setError('Informe um nome com pelo menos 2 caracteres.')
       return
     }
@@ -337,31 +398,95 @@ export function AccountPage() {
     }
   }
 
+  const openPasswordModal = () => {
+    setCurrentPassword('')
+    setNewPassword('')
+    setConfirmPassword('')
+    setPasswordError('')
+    setPasswordOpen(true)
+  }
+
+  const closePasswordModal = () => {
+    if (passwordSaving) {
+      return
+    }
+
+    setPasswordOpen(false)
+    setCurrentPassword('')
+    setNewPassword('')
+    setConfirmPassword('')
+    setPasswordError('')
+  }
+
+  const handlePasswordSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+
+    const data = new FormData(event.currentTarget)
+ const current = String(data.get('currentPassword') ?? '')
+ const next = String(data.get('newPassword') ?? '')
+ const confirmation = String(data.get('confirmPassword') ?? '')
+
+ if (!current) {
+ setPasswordError('Informe sua senha atual.')
+ return
+ }
+
+ if (next.length < 8) {
+      setPasswordError('A nova senha precisa ter pelo menos 8 caracteres.')
+      return
+    }
+
+    if (next !== confirmation) {
+      setPasswordError('A confirmação não confere com a nova senha.')
+      return
+    }
+
+    if (next === current) {
+      setPasswordError('A nova senha deve ser diferente da senha atual.')
+      return
+    }
+
+    setPasswordError('')
+    setPasswordSaving(true)
+
+    try {
+      await changePassword(current, next)
+      setPasswordOpen(false)
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+      setPasswordNotice('Senha alterada com sucesso.')
+      window.setTimeout(() => setPasswordNotice(''), 4000)
+    } catch (cause) {
+      setPasswordError(
+        cause instanceof Error ? cause.message : 'Não foi possível alterar a senha.',
+      )
+    } finally {
+      setPasswordSaving(false)
+    }
+  }
+
   return (
     <div className="account-page">
       <span className="eyebrow">Seu perfil Tanager</span>
       <h1>Olá, {user.name.split(' ')[0]}.</h1>
       <p className="page-description">Mantenha suas informações atualizadas.</p>
+      <span className="profile-role-badge">{roleLabel(user.role)}</span>
 
       <form className="account-form panel" onSubmit={handleSubmit} key={user.id}>
         <label>
           Nome
- <input
- name="name"
- required
- minLength={2}
- defaultValue={user.name}
- />
+          <input
+            name="name"
+            required
+            minLength={2}
+            defaultValue={user.name}
+          />
         </label>
 
         <label>
           E-mail
           <input type="email" value={user.email} readOnly />
-        </label>
-
-        <label>
-          Perfil
-          <input value={roleLabel(user.role)} readOnly />
         </label>
 
         {error && <p className="form-error">{error}</p>}
@@ -383,6 +508,103 @@ export function AccountPage() {
           </button>
         </div>
       </form>
+
+      <section className="account-security panel">
+        <div>
+          <strong>Senha de acesso</strong>
+          <p>Troque sua senha sempre que precisar, mantendo sua conta protegida.</p>
+          {passwordNotice && <p className="form-success">{passwordNotice}</p>}
+        </div>
+        <button type="button" className="button button-outline" onClick={openPasswordModal}>
+          <LockKeyhole size={16} /> Trocar senha
+        </button>
+      </section>
+
+      {passwordOpen && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              closePasswordModal()
+            }
+          }}
+        >
+          <section
+            className="reject-modal panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="password-title"
+          >
+            <button
+              type="button"
+              className="icon-button modal-close"
+              aria-label="Fechar"
+              onClick={closePasswordModal}
+            >
+              <X size={16} />
+            </button>
+
+            <span className="eyebrow">Segurança da conta</span>
+            <h2 id="password-title">Trocar sua senha</h2>
+            <p>Confirme sua senha atual e escolha uma nova senha com pelo menos 8 caracteres.</p>
+
+            <form className="password-form" onSubmit={handlePasswordSubmit}>
+              <label>
+                Senha atual
+                <input
+                  required
+                  type="password"
+                  autoComplete="current-password"
+                  name="currentPassword" value={currentPassword}
+                  onChange={(event) => setCurrentPassword(event.target.value)}
+                />
+              </label>
+
+              <label>
+                Nova senha
+                <input
+                  required
+                  minLength={8}
+                  type="password"
+                  autoComplete="new-password"
+                  name="newPassword" value={newPassword}
+                  onChange={(event) => setNewPassword(event.target.value)}
+                />
+              </label>
+
+              <label>
+                Confirmar nova senha
+                <input
+                  required
+                  minLength={8}
+                  type="password"
+                  autoComplete="new-password"
+                  name="confirmPassword" value={confirmPassword}
+                  onChange={(event) => setConfirmPassword(event.target.value)}
+                />
+              </label>
+
+              {passwordError && <p className="form-error">{passwordError}</p>}
+
+              <div className="moderation-actions">
+                <button
+                  type="button"
+                  className="button button-outline"
+                  disabled={passwordSaving}
+                  onClick={closePasswordModal}
+                >
+                  Cancelar
+                </button>
+                <button className="button button-primary" disabled={passwordSaving}>
+                  {passwordSaving ? 'Alterando…' : 'Salvar nova senha'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
     </div>
   )
 }
+

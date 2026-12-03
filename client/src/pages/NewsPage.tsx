@@ -113,7 +113,7 @@ export default function NewsPage() {
   }
 
   return (
-    <>
+    <div className="news-page">
       <PageTitle
         eyebrow="Histórias da cidade"
         title="Notícias & descobertas"
@@ -149,7 +149,7 @@ export default function NewsPage() {
               </span>
               <h2>{featured.title}</h2>
               <p>{featured.excerpt}</p>
- <button className="text-link" onClick={() => void openFeatured()}>
+ <button type="button" className="news-read-button" onClick={() => void openFeatured()}>
  {readingId === featured.id
  ? 'Carregando…'
  : expandedId === featured.id
@@ -198,12 +198,12 @@ export default function NewsPage() {
 
                     <div className="news-card-bottom">
                       <time>{item.date}</time>
-                      <button className="news-read-button" onClick={() => void openArticle(item)}>
+                      <button type="button" className="news-read-button" onClick={() => void openArticle(item)}>
                         {readingId === item.id
                           ? 'Carregando…'
                           : expandedId === item.id
                             ? 'Fechar história'
-                            : 'Continuar lendo'}{' '}
+                            : 'Ler história'}{' '}
                         <ArrowRight size={14} />
                       </button>
                     </div>
@@ -260,6 +260,6 @@ export default function NewsPage() {
           </form>
         )}
       </section>
-    </>
+    </div>
   )
 }

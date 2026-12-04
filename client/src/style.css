@@ -385,7 +385,7 @@ h1, h2 { letter-spacing: -.045em; }
 .partner-copy { min-width: 0; flex: 1; display: grid; gap: 3px; }
 .partner-copy strong { overflow: hidden; color: #44383a; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .partner-copy small, .partner-copy > span { color: #898184; font-size: 8px; }
-.detail-side { position: sticky; top: 91px; display: grid; gap: 11px; }
+.detail-side { position: -webkit-sticky; position: sticky; top: 20px; align-self: start; z-index: 5; display: grid; gap: 11px; }
 .detail-ticket { padding: 19px; }
 .detail-ticket .eyebrow { margin-bottom: 6px; }
 .detail-ticket h2 { margin: 0 0 7px; font-family: Georgia, serif; font-size: 30px; font-weight: 500; }
